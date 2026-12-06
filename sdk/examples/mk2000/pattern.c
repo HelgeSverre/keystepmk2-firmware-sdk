@@ -18,12 +18,18 @@ void mk_pattern_init(mk_pattern *pattern) {
         track->division = MK_DIV_16;
         track->swing = 50;
         track->gate = 50;
-        for (int s = 0; s < MK_STEPS; s++) {
-            mk_step *step = &track->step[s];
-            step->probability = 100;
-            step->ratchet = 1;
-            for (int c = 0; c < MK_CONTROLLERS; c++) step->controller[c] = MK_CTL_NONE;
-        }
+        mk_steps_clear(track->step, MK_STEPS);
+    }
+}
+
+void mk_steps_clear(mk_step *steps, int n) {
+    for (int s = 0; s < n; s++) {
+        mk_step *step = &steps[s];
+        uint8_t *bytes = (uint8_t *)step;
+        for (size_t i = 0; i < sizeof *step; i++) bytes[i] = 0;
+        step->probability = 100;
+        step->ratchet = 1;
+        for (int c = 0; c < MK_CONTROLLERS; c++) step->controller[c] = MK_CTL_NONE;
     }
 }
 

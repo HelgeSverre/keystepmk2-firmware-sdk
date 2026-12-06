@@ -24,9 +24,10 @@
 #include <stdint.h>
 
 #define MK_TRACKS 4
-#define MK_STEPS 64             /* per track, at most */
+#define MK_STEPS 128            /* per track, at most: 8 bars of 1/16 (docs/MK2000.md, Storage) */
 #define MK_POLY 8               /* notes per step */
 #define MK_PPQN 96              /* engine ticks per quarter note */
+#define MK_BAR (4 * MK_PPQN)    /* ticks in a bar: four beats */
 #define MK_SLOTS 64             /* pattern slots: 4 banks of 16 */
 #define MK_BANKS 4
 #define MK_CHAIN_MAX 32
@@ -86,9 +87,12 @@ typedef struct {
     uint8_t spice;                      /* 0 to 100: how far each step's velocity and gate are moved by its dice;
                                            higher up some steps drop out or play an octave away */
     uint8_t dice;                       /* which set of random amounts Spice uses; Dice deals another */
-    uint8_t reserved;
+    uint8_t flags;                      /* MK_TRACK_; saved as the byte that was `reserved` (0 before) */
     mk_step step[MK_STEPS];
 } mk_track;
+
+enum { MK_TRACK_LENGTH_SET = 1 };       /* the length was chosen (Shift + Tempo, a menu, Double): recording
+                                           an empty track keeps it instead of growing to what is played */
 
 typedef struct {
     uint16_t tempo;                     /* tenths of a BPM, 300 to 2400 */
@@ -101,6 +105,7 @@ typedef struct {
 } mk_pattern;
 
 void mk_pattern_init(mk_pattern *pattern);      /* empty: 120.0 BPM, channels 0-3, 16 steps, 1/16, gate 50, swing 50 */
+void mk_steps_clear(mk_step *steps, int n);     /* n empty steps: no notes, probability 100, ratchet 1 */
 int mk_step_used(const mk_step *step);          /* 1 if it holds a note */
 int mk_track_used(const mk_track *track);       /* 1 if any step within its length holds a note */
 
@@ -144,12 +149,37 @@ int mk_engine_transposition(int track);
 int mk_engine_position(int track);      /* the step a track is on (0-based); 0 when stopped */
 uint32_t mk_engine_pass(int track);     /* how many times the track has wrapped since Play */
 int mk_engine_step_phase(int track);    /* 0 to 255: how far through the current step */
+uint32_t mk_engine_ticks(void);         /* ticks played since Play: the song position, which a pattern change
+                                           or a track's own changes never move. Bars start at multiples of MK_BAR */
+uint32_t mk_engine_next_bar(void);      /* the song tick the next bar starts at (the current tick if it starts one) */
 
-/* Change pattern when track 0 next wraps (or at once when stopped, or when now != 0). The engine
- * keeps using `next` afterwards; the caller owns both buffers. Notes of the old pattern are ended. */
+/* Change pattern at the next bar (mk_engine_switch with now = 0), at a given song tick
+ * (mk_engine_switch_at; a tick already past means the next one), or at once (now != 0, or
+ * stopped). Every track of the new pattern starts from its first step. The engine keeps using
+ * `next` afterwards; the caller owns both buffers. Notes of the old pattern are ended. A NULL
+ * `next` cancels a change that is waiting. */
 void mk_engine_switch(mk_pattern *next, int now);
+void mk_engine_switch_at(mk_pattern *next, uint32_t tick);
 mk_pattern *mk_engine_pattern(void);    /* the one playing */
 mk_pattern *mk_engine_pending(void);    /* waiting to take over, or NULL */
+uint32_t mk_engine_switch_tick(void);   /* when it takes over */
+
+/* Changes to one track that would break it in the middle of a pass wait for the end of its pass
+ * while playing; stopped they happen at once. The other tracks are not touched. Asking again
+ * replaces what waits; asking for the value the track already has drops it. */
+void mk_engine_queue_length(int track, int length);
+void mk_engine_queue_division(int track, int division);
+int mk_engine_queued_length(int track);         /* waiting, or 0 */
+int mk_engine_queued_division(int track);       /* waiting, or -1 */
+void mk_engine_cancel_queued(int track);        /* drops what waits, the restart below included */
+/* At song tick `tick` (or the next one if that is past) the track starts again from its first
+ * step, with `length` steps when that is not 0. `silent`: it plays nothing until then. */
+void mk_engine_restart_at(int track, uint32_t tick, int length, int silent);
+int mk_engine_restart_waiting(int track);       /* 1 until that restart has happened */
+/* The length, now, keeping the track's place in its pass (the step it is on, or that step
+ * counted round the new length), so it plays on in time. For lengthening, and for a free-length
+ * recording that ends. */
+void mk_engine_set_length(int track, int length);
 
 /* Live recording: put a note into the step nearest to now on a playing track. Returns the step.
  * The engine does not sound it again on the pass in which it was recorded. The first note into an

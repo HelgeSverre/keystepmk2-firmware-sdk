@@ -155,6 +155,9 @@ static void make_typical(mk_pattern *p, int seed) {
         }
 }
 
+#define WORST 4                                 /* sectors of the worst-case pattern: 128 steps, all full */
+#define WORST_SHORT 2                           /* of the worst that formats 1 and 2 can hold: 64 steps */
+
 /* Every field away from its default. */
 static void make_worst(mk_pattern *p, int seed) {
     mk_pattern_init(p);
@@ -164,7 +167,7 @@ static void make_worst(mk_pattern *p, int seed) {
     for (int t = 0; t < MK_TRACKS; t++) {
         mk_track *track = &p->track[t];
         track->channel = (uint8_t)(15 - t);
-        track->length = 64;
+        track->length = MK_STEPS;
         track->division = MK_DIV_32T;
         track->swing = 61;
         track->gate = 77;
@@ -205,7 +208,7 @@ static int same_pattern(const mk_pattern *a, const mk_pattern *b) {
         if (x->channel != y->channel || x->length != y->length || x->division != y->division || x->swing != y->swing ||
             x->gate != y->gate || x->direction != y->direction || x->muted != y->muted ||
             x->follows_transpose != y->follows_transpose || x->shift != y->shift || x->spice != y->spice ||
-            x->dice != y->dice || x->reserved != y->reserved) {
+            x->dice != y->dice || x->flags != y->flags) {
             SAY("  track %d fields differ\n", t);
             return 0;
         }
@@ -226,7 +229,7 @@ static int same_pattern(const mk_pattern *a, const mk_pattern *b) {
 
 static int reserved_zero(const mk_pattern *p) {
     for (int t = 0; t < MK_TRACKS; t++)
-        if (p->track[t].spice || p->track[t].dice || p->track[t].reserved) return 0;
+        if (p->track[t].spice || p->track[t].dice) return 0;
     return 1;
 }
 
@@ -329,7 +332,7 @@ static void test_round_trips(void) {
     printf("  typical pattern: 1 sector, %d bytes\n", stored_bytes(7));
     make_worst(&a, 1);
     int worst = sectors_for(&a);
-    CHECK_EQ(worst, 2);
+    CHECK_EQ(worst, WORST);
     printf("  worst-case pattern: %d sectors, %d bytes (%d in RAM)\n", worst, stored_bytes(7), (int)sizeof a);
 
     /* steps beyond the length and odd poly slots are kept as they are */
@@ -383,8 +386,89 @@ static void test_offsets(void) {
     st->offset = 12;
     CHECK_EQ(sectors_for(&a), 1);
     make_worst(&a, 5);                                  /* raw steps with offsets */
-    CHECK_EQ(sectors_for(&a), 2);
+    CHECK_EQ(sectors_for(&a), WORST);
     printf("ok offsets\n");
+}
+
+static void clear_step(mk_step *step) {
+    mk_pattern p;
+    mk_pattern_init(&p);
+    *step = p.track[0].step[0];
+}
+
+/* Format 3 only when a pattern needs more than 64 steps; the oldest format that holds it otherwise. */
+static void test_long(void) {
+    make_worst(&a, 8);                                  /* the worst 64-step pattern: format 2, as before */
+    for (int t = 0; t < MK_TRACKS; t++) {
+        a.track[t].length = 64;
+        for (int s = 64; s < MK_STEPS; s++) clear_step(&a.track[t].step[s]);
+    }
+    CHECK_EQ(sectors_for(&a), WORST_SHORT);
+    CHECK_EQ(format_of(7), 2);
+
+    make_typical(&a, 3);
+    CHECK_EQ(sectors_for(&a), 1);
+    int plain = stored_bytes(7);
+    a.track[1].length = 65;                             /* longer than 64: format 3, 8 more mask bytes a track */
+    CHECK_EQ(sectors_for(&a), 1);
+    CHECK_EQ(format_of(7), 3);
+    CHECK_EQ(stored_bytes(7), plain + MK_TRACKS * 8);
+    a.track[1].length = 16;                             /* a hidden step past 64 still needs format 3 */
+    a.track[2].step[100].note[0] = 61;
+    a.track[2].step[100].velocity[0] = 99;
+    a.track[2].step[100].offset = -3;
+    CHECK_EQ(sectors_for(&a), 1);
+    CHECK_EQ(format_of(7), 3);
+    a.track[2].step[100].offset = 0;
+    a.track[3].length = MK_STEPS;
+    a.track[3].flags = MK_TRACK_LENGTH_SET;
+    CHECK_EQ(sectors_for(&a), 1);
+    clear_step(&a.track[2].step[100]);               /* and back */
+    a.track[3].length = 16;
+    CHECK_EQ(sectors_for(&a), 1);
+    CHECK_EQ(format_of(7), 1);
+    CHECK_EQ(stored_bytes(7), plain);
+    printf("ok long\n");
+}
+
+/* Values out of range load as their defaults; a length the format cannot hold fails the load. */
+static void test_validation(void) {
+    fresh();
+    make_typical(&a, 2);
+    a.tempo = 9999;
+    a.root = 30;
+    a.track[0].division = 200;
+    a.track[0].swing = 99;
+    a.track[1].gate = 0;
+    a.track[1].direction = 9;
+    a.track[2].shift = 100;
+    a.track[2].flags = 0xFE;
+    a.track[3].step[2].ratchet = 9;
+    a.track[3].step[2].probability = 150;
+    a.track[3].step[2].condition = 77;
+    a.track[3].step[2].note[1] = 200;
+    a.track[3].step[2].velocity[1] = 1;
+    CHECK_EQ(mk_store_save(4, &a), MK_STORE_OK);
+    CHECK_EQ(mk_store_load(4, &loaded), MK_STORE_OK);
+    CHECK_EQ(loaded.tempo, 1200);
+    CHECK_EQ(loaded.root, 0);
+    CHECK_EQ(loaded.track[0].division, MK_DIV_16);
+    CHECK_EQ(loaded.track[0].swing, 50);
+    CHECK_EQ(loaded.track[1].gate, 50);
+    CHECK_EQ(loaded.track[1].direction, MK_DIR_FORWARD);
+    CHECK_EQ(loaded.track[2].shift, 0);
+    CHECK_EQ(loaded.track[2].flags, 0);
+    CHECK_EQ(loaded.track[3].step[2].ratchet, 1);
+    CHECK_EQ(loaded.track[3].step[2].probability, 100);
+    CHECK_EQ(loaded.track[3].step[2].condition, MK_COND_ALWAYS);
+    CHECK(loaded.track[3].step[2].note[1] <= 127);
+    CHECK_EQ(loaded.track[0].channel, a.track[0].channel);    /* the rest as saved */
+    CHECK_EQ(loaded.track[3].step[0].note[0], a.track[3].step[0].note[0]);
+
+    a.track[2].length = 0;                              /* a length of nothing: damage */
+    CHECK_EQ(mk_store_save(4, &a), MK_STORE_OK);
+    CHECK_EQ(mk_store_load(4, &loaded), MK_STORE_ERROR);
+    printf("ok validation\n");
 }
 
 /* A pattern record as the firmware before the offsets wrote it, built by hand: step 0 whole (FF
@@ -456,7 +540,7 @@ static void test_user_scale(void) {
     CHECK_EQ(sectors_for(&a), 1);
     make_worst(&a, 6);                                  /* and on the biggest pattern there is */
     a.user_scale = 0x0FFF;
-    CHECK_EQ(sectors_for(&a), 2);
+    CHECK_EQ(sectors_for(&a), WORST);
     printf("ok user_scale\n");
 }
 
@@ -540,7 +624,7 @@ static void test_fill(void) {
         if (stored) check_round_trip(s, &a);
     }
 
-    /* worst cases: two sectors each */
+    /* worst cases: WORST sectors each */
     fresh();
     int worst = 0;
     for (int s = 0; s < MK_SLOTS; s++) {
@@ -548,8 +632,8 @@ static void test_fill(void) {
         if (mk_store_save(s, &a) != MK_STORE_OK) break;
         worst++;
     }
-    CHECK_EQ(worst, AREA_SECTORS / 2);
-    CHECK_EQ(mk_store_free_sectors(), 1);
+    CHECK_EQ(worst, AREA_SECTORS / WORST);
+    CHECK_EQ(mk_store_free_sectors(), AREA_SECTORS % WORST);
     make_worst(&b, 77);
     CHECK_EQ(mk_store_save(3, &b), MK_STORE_FULL);
     make_worst(&a, 3);
@@ -557,7 +641,7 @@ static void test_fill(void) {
     make_typical(&b, 5);
     CHECK_EQ(mk_store_save(3, &b), MK_STORE_OK);    /* a smaller one fits beside the old */
     check_round_trip(3, &b);
-    CHECK_EQ(mk_store_free_sectors(), 2);
+    CHECK_EQ(mk_store_free_sectors(), AREA_SECTORS % WORST - 1 + WORST);
     printf("ok fill\n");
 }
 
@@ -575,7 +659,7 @@ static void test_overwrite(void) {
     }
     make_worst(&b, 4);
     CHECK_EQ(mk_store_save(9, &b), MK_STORE_OK);
-    CHECK_EQ(mk_store_free_sectors(), AREA_SECTORS - 2);
+    CHECK_EQ(mk_store_free_sectors(), AREA_SECTORS - WORST);
     make_typical(&b, 6);
     CHECK_EQ(mk_store_save(9, &b), MK_STORE_OK);
     CHECK_EQ(mk_store_free_sectors(), AREA_SECTORS - 1);
@@ -843,7 +927,7 @@ static void check_background(void) {
 static int sectors_of(const mk_pattern *p) {
     int n = 0;
     for (int t = 0; t < MK_TRACKS; t++) n += p->track[t].step[1].note[7] != 0;     /* only make_worst fills it */
-    return n ? 2 : 1;
+    return n ? WORST : 1;
 }
 
 /* Power off after every possible number of bytes or erases into overwriting slot 0 with `next`. */
@@ -1034,6 +1118,8 @@ int main(void) {
     test_offsets();
     test_user_scale();
     test_format1();
+    test_long();
+    test_validation();
     test_fill();
     test_overwrite();
     test_erase();

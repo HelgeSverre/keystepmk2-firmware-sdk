@@ -744,46 +744,62 @@ static void test_spice(void) {
 static void test_switch(void) {
     int before = failures;
     setup();
-    pa.track[0].length = 2;
+    pa.track[0].length = 2;                             /* wraps every 48 ticks: no say in the switch */
     set_note(&pa, 0, 0, 60);
     set_note(&pa, 0, 1, 61);
-    pa.track[1].length = 3;
-    pa.track[1].division = MK_DIV_4;
+    pa.track[1].length = 1;
+    pa.track[1].division = MK_DIV_2D;                   /* 288 ticks a step: sounding at the bar */
     pa.track[1].gate = 90;
     set_note(&pa, 1, 0, 50);
     set_note(&pb, 0, 0, 72);
     pb.track[0].length = 4;
     mk_engine_start();
     run(10);
-    mk_engine_switch(&pb, 0);
+    CHECK_EQ(mk_engine_next_bar(), 384);
+    mk_engine_switch(&pb, 0);                           /* at the next bar */
     CHECK(mk_engine_pattern() == &pa);
     CHECK(mk_engine_pending() == &pb);
-    run(38);                                            /* up to tick 47 */
+    CHECK_EQ(mk_engine_switch_tick(), 384);
+    run(374);                                           /* up to tick 383 */
     CHECK_EQ(count(SWITCHED, -1), 0);
-    run(1);                                             /* tick 48: track 0 wraps */
+    CHECK_EQ(mk_engine_ticks(), 384);
+    run(1);                                             /* tick 384: the bar */
     CHECK_EQ(count(SWITCHED, -1), 1);
     CHECK(mk_engine_pattern() == &pb);
     CHECK(mk_engine_pending() == NULL);
-    EXPECT_TICKS(OFF, 1, 50, 48);                       /* the old pattern's notes end */
-    EXPECT_TICKS(ON, 0, 72, 48);
-    CHECK_EQ(count(ON, 0), 3);
+    EXPECT_TICKS(ON, 1, 50, 0, 288);
+    EXPECT_TICKS(OFF, 1, 50, 259, 384);                 /* the old pattern's notes end */
+    EXPECT_TICKS(ON, 0, 72, 384);
+    CHECK_EQ(count(ON, 0), 16 + 1);                     /* 60 and 61 eight times each, then 72 */
     CHECK_EQ(mk_engine_position(0), 0);
     CHECK_EQ(mk_engine_pass(0), 0);
-    int s = find(SWITCHED, -1, 0, 48), on = find(ON, 0, 72, 48);
+    CHECK_EQ(mk_engine_ticks(), 385);                   /* the song position runs on */
+    int s = find(SWITCHED, -1, 0, 384), on = find(ON, 0, 72, 384);
     CHECK(s >= 0 && s < on);
 
-    run(30);
-    mk_engine_switch(&pa, 1);                           /* at once while playing */
+    mk_engine_switch_at(&pa, 400);                      /* at a song tick */
+    run(15);
+    CHECK(mk_engine_pattern() == &pb);
+    run(1);                                             /* tick 400 */
     CHECK(mk_engine_pattern() == &pa);
-    EXPECT_TICKS(OFF, 0, 72, 60);
+    EXPECT_TICKS(ON, 0, 60, 0, 48, 96, 144, 192, 240, 288, 336, 400);
+
+    run(30);
+    mk_engine_switch(&pb, 1);                           /* at once while playing */
+    CHECK(mk_engine_pattern() == &pb);
+    EXPECT_TICKS(OFF, 0, 60, 12, 60, 108, 156, 204, 252, 300, 348, 412);
     run(1);
-    EXPECT_TICKS(ON, 0, 60, 0, 79);                     /* first steps on the next tick */
+    EXPECT_TICKS(ON, 0, 72, 384, 431);                  /* first steps on the next tick */
+
+    mk_engine_switch_at(&pa, 10);                       /* a tick already past: the next one */
+    run(1);
+    CHECK(mk_engine_pattern() == &pa);
 
     mk_engine_stop();
     mk_engine_switch(&pb, 0);                           /* stopped: at once */
     CHECK(mk_engine_pattern() == &pb);
     CHECK(mk_engine_pending() == NULL);
-    CHECK_EQ(count(SWITCHED, -1), 3);
+    CHECK_EQ(count(SWITCHED, -1), 5);
 
     mk_engine_start();                                  /* a change waiting at Stop takes over */
     run(5);
@@ -791,7 +807,98 @@ static void test_switch(void) {
     mk_engine_stop();
     CHECK(mk_engine_pattern() == &pa);
     CHECK(all_quiet());
-    ok("pattern switch", before);
+    ok("pattern switch at the next bar or a song tick, whatever track 1 does", before);
+}
+
+/* A change of one track's length or time division waits for the end of its pass while playing;
+ * the other tracks and the song position are not touched. */
+static void test_queued(void) {
+    int before = failures;
+    setup();
+    pa.track[0].length = 4;                             /* 96 ticks a pass */
+    for (int s = 0; s < 8; s++) set_note(&pa, 0, s, (uint8_t)(60 + s));
+    pa.track[1].length = 3;
+    set_note(&pa, 1, 0, 40);
+    mk_engine_start();
+    run(30);
+    mk_engine_queue_length(0, 8);
+    CHECK_EQ(mk_engine_queued_length(0), 8);
+    CHECK_EQ(pa.track[0].length, 4);
+    run(67);                                            /* tick 96: the end of the pass */
+    CHECK_EQ(pa.track[0].length, 8);
+    CHECK_EQ(mk_engine_queued_length(0), 0);
+    run(95);                                            /* to tick 191 */
+    uint8_t got[16];
+    int n = pitches(0, got, 16);
+    CHECK_EQ(n, 8);                                     /* it plays on into the steps it gained */
+    for (int i = 0; i < n && i < 8; i++) CHECK_EQ(got[i], 60 + i);
+    EXPECT_TICKS(ON, 1, 40, 0, 72, 144);                /* track 2 untouched */
+
+    mk_engine_queue_length(0, 2);                       /* shorter, asked for on the last tick of the pass */
+    mk_engine_queue_division(0, MK_DIV_8);
+    CHECK_EQ(mk_engine_queued_division(0), MK_DIV_8);
+    CHECK_EQ(pa.track[0].length, 8);
+    run(1);                                             /* tick 192 starts the next pass */
+    CHECK_EQ(pa.track[0].length, 2);
+    CHECK_EQ(pa.track[0].division, MK_DIV_8);
+    CHECK_EQ(mk_engine_ticks(), 193);
+    logged = 0;
+    run(96);
+    EXPECT_TICKS(ON, 0, 61, 240);                       /* two steps of 1/8 now */
+    EXPECT_TICKS(ON, 0, 60, 288);
+    mk_engine_queue_length(0, 5);
+    mk_engine_queue_length(0, 2);                       /* back to what it has: nothing waits */
+    CHECK_EQ(mk_engine_queued_length(0), 0);
+
+    mk_engine_queue_length(1, 16);
+    mk_engine_stop();                                   /* stopped: what waits is done */
+    CHECK_EQ(pa.track[1].length, 16);
+    mk_engine_queue_length(1, 6);                       /* and while stopped at once */
+    CHECK_EQ(pa.track[1].length, 6);
+    CHECK_EQ(doubled + unmatched, 0);
+    ok("length and time division wait for the end of the track's pass", before);
+}
+
+/* A track can start again from its first step at a song tick, silent until then, with a new
+ * length; and its length can change at once keeping its place. */
+static void test_restart(void) {
+    int before = failures;
+    setup();
+    pa.track[0].length = 3;
+    set_note(&pa, 0, 0, 60);
+    set_note(&pa, 1, 0, 50);
+    pa.track[1].length = 16;
+    mk_engine_start();
+    run(100);
+    mk_engine_restart_at(1, 384, 32, 1);
+    CHECK(mk_engine_restart_waiting(1));
+    run(284);
+    EXPECT_TICKS(ON, 1, 50, 0);                         /* silent while it waits */
+    CHECK_EQ(pa.track[1].length, 16);
+    run(1);                                             /* tick 384 */
+    CHECK(!mk_engine_restart_waiting(1));
+    CHECK_EQ(pa.track[1].length, 32);
+    EXPECT_TICKS(ON, 1, 50, 0, 384);
+    CHECK_EQ(mk_engine_position(1), 0);
+    EXPECT_TICKS(ON, 0, 60, 0, 72, 144, 216, 288, 360);         /* track 1 untouched */
+    run(24 * 5);                                        /* on step 5 */
+    CHECK_EQ(mk_engine_position(1), 5);
+    mk_engine_set_length(1, 4);                         /* at once: step 5 counted round 4 is step 1 */
+    CHECK_EQ(mk_engine_position(1), 1);
+    run(24 * 3);
+    EXPECT_TICKS(ON, 1, 50, 0, 384, 576);               /* step 0 again three steps on */
+    mk_engine_set_length(1, 64);
+    CHECK_EQ(mk_engine_position(1), 0);
+    run(24);
+    CHECK_EQ(mk_engine_position(1), 1);
+    mk_engine_restart_at(1, 0, 0, 0);                   /* a tick already past: the next one */
+    run(1);
+    CHECK_EQ(mk_engine_position(1), 0);
+    mk_engine_restart_at(0, 2000, 0, 1);
+    mk_engine_stop();
+    CHECK(!mk_engine_restart_waiting(0));
+    CHECK_EQ(doubled + unmatched, 0);
+    ok("a track starts again on a song tick; its length changes keeping its place", before);
 }
 
 static void test_record(void) {
@@ -1108,33 +1215,32 @@ static void test_offset_ratchet_tie(void) {
 static void test_offset_switch(void) {
     int before = failures;
     setup();
-    pa.track[0].length = 3;                             /* wraps at 72 */
+    pa.track[0].length = 3;
     for (int s = 0; s < 3; s++) set_note(&pa, 0, s, (uint8_t)(60 + s));
-    set_offset(0, 0, -64);
+    set_offset(0, 1, -64);                              /* step 1 would begin 6 ticks before 384 */
     pa.track[1].length = 1;
-    pa.track[1].division = MK_DIV_4;                    /* its next window at 96, after the switch */
+    pa.track[1].division = MK_DIV_4;                    /* a window at 384, the switch */
     set_note(&pa, 1, 0, 70);
-    set_offset(1, 0, -128);                             /* would begin at 48 */
+    set_offset(1, 0, -128);                             /* would begin at 336 */
     pa.track[2].length = 1;
-    pa.track[2].division = MK_DIV_8;                    /* its next window at 48, before the switch */
+    pa.track[2].division = MK_DIV_2D;                   /* windows at 288 and 576: its early step at 432 is after it */
     set_note(&pa, 2, 0, 80);
-    set_offset(2, 0, -64);                              /* begins at 36 */
+    set_offset(2, 0, -64);
     pb.track[0].length = 2;
     set_note(&pb, 0, 0, 90);
     pb.track[0].step[0].offset = -64;
     mk_engine_start();
     run(10);
     mk_engine_switch(&pb, 0);
-    run(62);
+    run(374);
     CHECK(mk_engine_pattern() == &pa);
-    run(1);                                             /* tick 72 */
+    run(1);                                             /* tick 384 */
     CHECK(mk_engine_pattern() == &pb);
     run(48);
-    EXPECT_TICKS(ON, 0, 60, 0);                         /* not at 66 */
-    EXPECT_TICKS(ON, 1, 70, 0);
-    EXPECT_TICKS(ON, 2, 80, 0, 36);
-    EXPECT_TICKS(OFF, 2, 80, 24, 60);
-    EXPECT_TICKS(ON, 0, 90, 72, 114);                   /* on the grid when it takes over, early after */
+    EXPECT_TICKS(ON, 1, 70, 0, 48, 144, 240);           /* not at 336 */
+    EXPECT_TICKS(ON, 2, 80, 0, 216);
+    EXPECT_TICKS(ON, 0, 61, 18, 90, 162, 234, 306);     /* not at 378 */
+    EXPECT_TICKS(ON, 0, 90, 384, 426);                  /* on the grid when it takes over, early after */
     CHECK_EQ(doubled + unmatched, 0);
     ok("an early step before a waiting pattern takes over", before);
 }
@@ -1375,6 +1481,8 @@ int main(void) {
     test_record_controllers();
     test_spice();
     test_switch();
+    test_queued();
+    test_restart();
     test_record();
     test_edited();
     test_deferred_tick();

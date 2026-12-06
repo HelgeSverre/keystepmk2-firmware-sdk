@@ -22,7 +22,13 @@
  * moment the step began; a step that begins while the one before still has ratchet parts to play
  * drops them, and a note of its own track still sounding at the same pitch is ended and struck
  * again. Only the steps around one begin are ever sounding, so `notes` has room for two steps of
- * eight per track. */
+ * eight per track.
+ *
+ * The song position. `song` counts the ticks since Play and is never moved by anything else: a
+ * pattern change waits for a song tick (the next bar by default), and a track can be told to start
+ * again from its first step at a song tick (a recording that starts on a bar). So no track's wrap
+ * decides when anything else happens. A change to one track's length or time division waits for
+ * the end of that track's pass, when it is asked for while playing. */
 #include "mk.h"
 
 #define HOLD 0xFFFF             /* a tied note: held until the next step of its track that plays */
@@ -60,11 +66,21 @@ typedef struct {
     int16_t transposition;
 } track_state;
 
+/* What waits for one track: a length and time division for the end of its pass, or a restart
+ * from its first step at a song tick. */
+enum { Q_LENGTH = 1, Q_DIVISION = 2, Q_RESTART = 4, Q_SILENT = 8 };
+typedef struct {
+    uint8_t flags, length, division, restart_length;
+    uint32_t at;
+} queued;
+
 static mk_pattern *pattern, *pending;
 static const mk_engine_io *io;
 static track_state tracks[MK_TRACKS];
+static queued queue[MK_TRACKS];
 static sounding notes[NOTES];
 static uint8_t playing, enabled = 1, solo, clocks;
+static uint32_t song, switch_at;        /* song ticks since Play; when `pending` takes over */
 static volatile uint8_t busy;
 static volatile uint32_t requested, done;
 
@@ -134,7 +150,7 @@ static int upcoming(track_state *s, const mk_track *tr) {
 }
 
 static int audible(int t) {
-    return enabled && !pattern->track[t].muted && (!solo || (solo >> t & 1));
+    return enabled && !pattern->track[t].muted && (!solo || (solo >> t & 1)) && !(queue[t].flags & Q_SILENT);
 }
 
 static void note_off(sounding *e) {
@@ -319,16 +335,8 @@ static void begin(int t, int pos, uint32_t count, uint32_t pass) {
     play_hit(t);
 }
 
-/* Ticks from now until a waiting pattern takes over, when track 0 begins its next pass. Each pair
- * of windows is two step lengths whatever the swing. */
-static uint32_t until_switch(void) {
-    const track_state *s = &tracks[0];
-    const mk_track *tr = &pattern->track[0];
-    int steps = cycle(tr) - 1 - s->index;
-    uint32_t left = steps < 0 ? 0 : (uint32_t)steps;
-    return (uint32_t)(s->length - s->elapsed) + left / 2 * 2 * (uint32_t)step_ticks(tr) +
-           (left & 1 ? (uint32_t)window(tr, s->count + 1) : 0);
-}
+/* Ticks from now until a waiting pattern takes over. */
+static uint32_t until_switch(void) { return switch_at > song ? switch_at - song : 0; }
 
 /* Begin the next window's step now if it is early and its time has come. Its window may not come:
  * a step whose window would begin when or after a waiting pattern takes over belongs to the pass
@@ -349,11 +357,36 @@ static int begin_early(int t) {
     return 1;
 }
 
+static void reset_track(int t);
+static void place(track_state *s, const mk_track *tr);
+
+static int clamp_length(int length) { return length < 1 ? 1 : length > MK_STEPS ? MK_STEPS : length; }
+
+/* The end of a pass: what waits for it takes effect before the next pass starts. */
+static void apply_queued(int t) {
+    queued *q = &queue[t];
+    mk_track *tr = &pattern->track[t];
+    if (q->flags & Q_LENGTH) tr->length = q->length;
+    if (q->flags & Q_DIVISION) tr->division = q->division;
+    q->flags &= (uint8_t)~(Q_LENGTH | Q_DIVISION);
+}
+
+static void restart_now(int t) {
+    queued *q = &queue[t];
+    apply_queued(t);
+    if (q->restart_length) pattern->track[t].length = q->restart_length;
+    q->flags &= (uint8_t)~(Q_RESTART | Q_SILENT);
+    end_notes(t);
+    reset_track(t);
+}
+
 static void track_tick(int t) {
     track_state *s = &tracks[t];
-    const mk_track *tr = &pattern->track[t];
+    mk_track *tr = &pattern->track[t];
+    if (queue[t].flags & Q_RESTART && song >= queue[t].at) restart_now(t);
     if (s->hit < s->hits) s->since++;
     if (s->fresh || s->elapsed + 1 >= s->length) {
+        if (!s->fresh && s->index + 1 >= cycle(tr) && queue[t].flags & (Q_LENGTH | Q_DIVISION)) apply_queued(t);
         advance(s, tr);
         s->length = (uint16_t)window(tr, s->count);
         s->elapsed = 0;
@@ -373,35 +406,41 @@ static void track_tick(int t) {
     if (s->hit < s->hits && s->since >= part_start(s, s->hit)) play_hit(t);
 }
 
+static void reset_track(int t) {
+    track_state *s = &tracks[t];
+    const mk_track *tr = &pattern->track[t];
+    s->index = 0;
+    s->pos = (uint8_t)(tr->direction == MK_DIR_RANDOM ? 0 : step_at(tr, 0));
+    s->fresh = 1;
+    s->drawn = 0;
+    s->begun = s->ahead = 0;
+    s->cur = s->pos;
+    s->hits = s->hit = 0;
+    s->elapsed = s->since = s->late = 0;
+    s->pass = s->count = s->cur_count = 0;
+    s->skip_on = 0;
+}
+
 static void reset_tracks(void) {
+    for (int t = 0; t < MK_TRACKS; t++) reset_track(t);
+}
+
+/* Whatever waits for a track happens at once: stopped, there is no pass end to wait for. */
+static void flush_queues(void) {
     for (int t = 0; t < MK_TRACKS; t++) {
-        track_state *s = &tracks[t];
-        const mk_track *tr = &pattern->track[t];
-        s->index = 0;
-        s->pos = (uint8_t)(tr->direction == MK_DIR_RANDOM ? 0 : step_at(tr, 0));
-        s->fresh = 1;
-        s->drawn = 0;
-        s->begun = s->ahead = 0;
-        s->cur = s->pos;
-        s->hits = s->hit = 0;
-        s->elapsed = s->since = s->late = 0;
-        s->pass = s->count = s->cur_count = 0;
-        s->skip_on = 0;
+        apply_queued(t);
+        if (queue[t].restart_length) pattern->track[t].length = queue[t].restart_length;
+        queue[t] = (queued){ 0 };
     }
 }
 
 static void take_over(mk_pattern *next) {
     end_notes(-1);
+    for (int t = 0; t < MK_TRACKS; t++) queue[t] = (queued){ 0 };   /* they were for the old pattern */
     pattern = next;
     pending = NULL;
     reset_tracks();
     if (io->switched) io->switched();
-}
-
-/* Track 0 is about to begin the first step of a new pass. */
-static int track0_wraps(void) {
-    const track_state *s = &tracks[0];
-    return !s->fresh && s->elapsed + 1 >= s->length && s->index + 1 >= cycle(&pattern->track[0]);
 }
 
 static void tick_body(void) {
@@ -409,8 +448,9 @@ static void tick_body(void) {
     if (clocks == 0 && io->realtime) io->realtime(0xF8);
     clocks = (uint8_t)((clocks + 1) & 3);
     count_down();
-    if (pending && track0_wraps()) take_over(pending);
+    if (pending && song >= switch_at) take_over(pending);
     for (int t = 0; t < MK_TRACKS; t++) track_tick(t);
+    song++;
 }
 
 void mk_engine_tick(void) {
@@ -430,6 +470,8 @@ void mk_engine_init(mk_pattern *first, const mk_engine_io *callbacks) {
     playing = 0;
     enabled = 1;
     solo = 0;
+    song = 0;
+    for (int t = 0; t < MK_TRACKS; t++) queue[t] = (queued){ 0 };
     for (int i = 0; i < NOTES; i++) notes[i].track = FREE;
     for (int t = 0; t < MK_TRACKS; t++) {
         tracks[t].transposition = 0;
@@ -443,6 +485,9 @@ void mk_engine_init(mk_pattern *first, const mk_engine_io *callbacks) {
 void mk_engine_start(void) {
     lock();
     end_notes(-1);
+    flush_queues();
+    song = 0;
+    if (pending) switch_at = 0;                         /* a change asked for while stopped is in place */
     reset_tracks();
     for (int t = 0; t < MK_TRACKS; t++)
         for (int c = 0; c < MK_CONTROLLERS; c++) tracks[t].sent[c] = MK_CTL_NONE;
@@ -459,6 +504,7 @@ void mk_engine_stop(void) {
     playing = 0;
     if (io->realtime) io->realtime(0xFC);
     if (pending) take_over(pending);
+    flush_queues();
     unlock();
 }
 
@@ -522,17 +568,102 @@ int mk_engine_step_phase(int track) {
     return phase > 255 ? 255 : phase;
 }
 
-/* A NULL `next` cancels a change that is waiting. */
-void mk_engine_switch(mk_pattern *next, int now) {
+uint32_t mk_engine_ticks(void) { return playing ? song : 0; }
+
+static uint32_t next_bar(void) { return (song + MK_BAR - 1) / MK_BAR * MK_BAR; }
+
+uint32_t mk_engine_next_bar(void) { return playing ? next_bar() : 0; }
+
+static void switch_to(mk_pattern *next, int now, uint32_t tick) {
     lock();
     if (!next) pending = NULL;
     else if (!playing || now) take_over(next);
-    else pending = next;
+    else {
+        pending = next;
+        switch_at = tick < song ? song : tick;
+    }
     unlock();
 }
 
+void mk_engine_switch(mk_pattern *next, int now) { switch_to(next, now, next_bar()); }
+void mk_engine_switch_at(mk_pattern *next, uint32_t tick) { switch_to(next, 0, tick); }
+
 mk_pattern *mk_engine_pattern(void) { return pattern; }
 mk_pattern *mk_engine_pending(void) { return pending; }
+uint32_t mk_engine_switch_tick(void) { return pending ? switch_at : 0; }
+
+/* ---- what waits for one track ---- */
+
+void mk_engine_queue_length(int track, int length) {
+    if (track < 0 || track >= MK_TRACKS) return;
+    length = clamp_length(length);
+    lock();
+    queued *q = &queue[track];
+    if (!playing) {
+        pattern->track[track].length = (uint8_t)length;
+        q->flags &= (uint8_t)~Q_LENGTH;
+        place(&tracks[track], &pattern->track[track]);
+    } else if (length == pattern->track[track].length) {
+        q->flags &= (uint8_t)~Q_LENGTH;
+    } else {
+        q->length = (uint8_t)length;
+        q->flags |= Q_LENGTH;
+    }
+    unlock();
+}
+
+void mk_engine_queue_division(int track, int division) {
+    if (track < 0 || track >= MK_TRACKS || division < 0 || division >= MK_DIV_COUNT) return;
+    lock();
+    queued *q = &queue[track];
+    if (!playing) {
+        pattern->track[track].division = (uint8_t)division;
+        q->flags &= (uint8_t)~Q_DIVISION;
+    } else if (division == pattern->track[track].division) {
+        q->flags &= (uint8_t)~Q_DIVISION;
+    } else {
+        q->division = (uint8_t)division;
+        q->flags |= Q_DIVISION;
+    }
+    unlock();
+}
+
+int mk_engine_queued_length(int track) {
+    return track >= 0 && track < MK_TRACKS && queue[track].flags & Q_LENGTH ? queue[track].length : 0;
+}
+
+int mk_engine_queued_division(int track) {
+    return track >= 0 && track < MK_TRACKS && queue[track].flags & Q_DIVISION ? queue[track].division : -1;
+}
+
+void mk_engine_cancel_queued(int track) {
+    if (track < 0 || track >= MK_TRACKS) return;
+    lock();
+    queue[track] = (queued){ 0 };
+    unlock();
+}
+
+void mk_engine_restart_at(int track, uint32_t tick, int length, int silent) {
+    if (track < 0 || track >= MK_TRACKS) return;
+    lock();
+    queued *q = &queue[track];
+    q->restart_length = (uint8_t)(length ? clamp_length(length) : 0);
+    if (!playing) {
+        if (q->restart_length) pattern->track[track].length = q->restart_length;
+        q->restart_length = 0;
+        q->flags &= (uint8_t)~(Q_RESTART | Q_SILENT);
+        reset_track(track);
+    } else {
+        q->at = tick;
+        q->flags = (uint8_t)((q->flags & (Q_LENGTH | Q_DIVISION)) | Q_RESTART | (silent ? Q_SILENT : 0));
+        if (silent) end_notes(track);
+    }
+    unlock();
+}
+
+int mk_engine_restart_waiting(int track) {
+    return track >= 0 && track < MK_TRACKS && (queue[track].flags & Q_RESTART) != 0;
+}
 
 static int add_note(mk_step *st, uint8_t note, uint8_t velocity) {
     for (int i = 0; i < MK_POLY; i++) {
@@ -638,6 +769,20 @@ void mk_engine_edited(int track) {
     s->hits = 0;
     s->next = (uint8_t)(s->next % n);
     if (s->skip_step >= n) s->skip_on = 0;
+    if (s->fresh) s->pos = (uint8_t)(tr->direction == MK_DIR_RANDOM ? 0 : step_at(tr, 0));
+    else place(s, tr);
+    unlock();
+}
+
+void mk_engine_set_length(int track, int length) {
+    if (track < 0 || track >= MK_TRACKS) return;
+    lock();
+    track_state *s = &tracks[track];
+    mk_track *tr = &pattern->track[track];
+    tr->length = (uint8_t)clamp_length(length);
+    queue[track].flags &= (uint8_t)~Q_LENGTH;
+    if (s->skip_step >= tr->length) s->skip_on = 0;
+    s->next = (uint8_t)(s->next % tr->length);
     if (s->fresh) s->pos = (uint8_t)(tr->direction == MK_DIR_RANDOM ? 0 : step_at(tr, 0));
     else place(s, tr);
     unlock();

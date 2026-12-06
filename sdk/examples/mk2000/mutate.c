@@ -216,6 +216,7 @@ void mk_mutate(mk_track *track, const mk_track *original, int amount, uint32_t (
     uint8_t count[12] = { 0 };
     uint16_t classes = 0;
     int active = 0;
+    for (int s = m.length; s < MK_STEPS; s++) track->step[s] = original->step[s];  /* hidden steps: the original's */
     for (int s = 0; s < m.length; s++) {
         const mk_step *step = &original->step[s];
         track->step[s] = *step;

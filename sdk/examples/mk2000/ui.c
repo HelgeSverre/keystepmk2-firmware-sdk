@@ -46,10 +46,8 @@ static void edited(void) {
 }
 
 static void clear_steps(mk_track *t) {
-    static mk_pattern blank;                            /* for the defaults of a step */
-    if (!blank.tempo) mk_pattern_init(&blank);
     uint32_t state = app_lock();
-    memcpy(t->step, blank.track[0].step, sizeof t->step);
+    mk_steps_clear(t->step, MK_STEPS);
     app_unlock(state);
 }
 
@@ -57,9 +55,7 @@ static void clear_steps(mk_track *t) {
  * division, gate and swing, so the track then plays what the arp did. Undo brings the track back. */
 static void arp_to_seq(void) {
     static mk_step steps[MK_STEPS];
-    static mk_pattern blank;
-    if (!blank.tempo) mk_pattern_init(&blank);
-    memcpy(steps, blank.track[0].step, sizeof steps);
+    mk_steps_clear(steps, MK_STEPS);
     int n = mk_arp_render(steps, MK_STEPS);
     if (!n) {
         app_message("Arp is empty");
