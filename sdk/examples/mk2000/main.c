@@ -21,6 +21,7 @@ static uint32_t period_rest;
 static uint8_t clocks;
 static uint32_t settings_changed_at;
 static uint8_t chain_running, chain_at;        /* Play started the chain; the entry playing or waiting */
+static uint32_t chain_due;                      /* the song tick the waiting entry takes over at */
 
 uint32_t app_lock(void) {
     uint32_t state;
@@ -448,7 +449,7 @@ static void load_or_new(int slot, mk_pattern *into, const mk_pattern *like) {
     for (int t = 0; t < MK_TRACKS; t++) into->track[t].channel = like->track[t].channel;
 }
 
-static void change_to(int slot, int now) {
+static void change_to(int slot, int now, uint32_t at) {
     mk_pattern *playing = mk_engine_pattern(), *next = spare();
     load_or_new(slot, SCRATCH, playing);
     if (mk_engine_playing() && app.settings.tempo_follows_pattern != 1) SCRATCH->tempo = playing->tempo;
@@ -457,7 +458,8 @@ static void change_to(int slot, int now) {
     memcpy(next, SCRATCH, sizeof *next);
     app.pending_slot = (uint8_t)slot;
     app_unlock(state);
-    mk_engine_switch(next, now);
+    if (at) mk_engine_switch_at(next, at);
+    else mk_engine_switch(next, now);               /* now = 0: at the next bar */
     app.redraw = 1;
 }
 
@@ -467,7 +469,7 @@ void app_select_slot(int slot) {
         app.chain_dirty = 1;
     }
     chain_running = 0;
-    change_to(slot, !mk_engine_playing() || app.settings.pattern_change == 1);
+    change_to(slot, !mk_engine_playing() || app.settings.pattern_change == 1, 0);
 }
 
 /* ---- chains ---- */
@@ -486,22 +488,37 @@ void app_chain_save(void) {
     if (result != MK_STORE_OK) app_message(result == MK_STORE_FULL ? "Memory Full" : "Save Failed");
 }
 
-/* The entry that was waiting has taken over: queue the one after it for the next wrap. The same
- * pattern twice in a row is queued all the same, so it plays again. Never at once, whatever the
- * Pattern change setting says, or the chain would run through in a moment. */
+/* How long a chain entry plays: the Chain phrase setting, or on Auto its longest track rounded up
+ * to whole bars, so every track has played through at least once. */
+static uint32_t phrase_of(const mk_pattern *p) {
+    int phrase = (app.settings.options & MK_OPT_PHRASE) >> MK_OPT_PHRASE_SHIFT;
+    if (phrase >= 1 && phrase <= 5) return (uint32_t)MK_BAR << (phrase - 1);
+    uint32_t longest = 1;
+    for (int t = 0; t < MK_TRACKS; t++) {
+        const mk_track *track = &p->track[t];
+        uint32_t ticks = (uint32_t)track->length * mk_div_ticks[track->division < MK_DIV_COUNT ? track->division : MK_DIV_16];
+        if (ticks > longest) longest = ticks;
+    }
+    return (longest + MK_BAR - 1) / MK_BAR * MK_BAR;
+}
+
+/* The entry that was waiting has taken over: queue the one after it, a phrase after the tick this
+ * one took over at. The same pattern twice in a row is queued all the same, so it plays again. */
 static void chain_next(void) {
     if (!chain_running || !app.chain.on || !app.chain.count || !mk_engine_playing()) {
         chain_running = 0;
         return;
     }
+    chain_due += phrase_of(mk_engine_pattern());
     chain_at = (uint8_t)((chain_at + 1) % app.chain.count);
-    change_to(app.chain_bank * 16 + app.chain.pattern[chain_at], 0);
+    change_to(app.chain_bank * 16 + app.chain.pattern[chain_at], 0, chain_due ? chain_due : 1);
 }
 
 static void start(void) {
     chain_running = app.chain.on && app.chain.count;
     chain_at = 0;
-    if (chain_running) change_to(app.chain_bank * 16 + app.chain.pattern[0], 1);
+    chain_due = 0;                                      /* the first entry takes over on the first tick */
+    if (chain_running) change_to(app.chain_bank * 16 + app.chain.pattern[0], 1, 0);
     mk_engine_start();
     mk_arp_sync();                                      /* arp steps fall on the tracks' steps */
 }

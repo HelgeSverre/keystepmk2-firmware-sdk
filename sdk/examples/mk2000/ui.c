@@ -540,7 +540,7 @@ static void pressed_button(uint32_t button, uint32_t buttons, uint32_t now) {
             app_count_in();
             record_start();
             app.recording = REC_LIVE;
-        } else {
+        } else if (!mk_engine_playing() && !app_counting()) {  /* while playing, Play changes nothing */
             app_start();
         }
         break;

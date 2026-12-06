@@ -16,7 +16,7 @@ enum { LIST, INSIDE };          /* the step page's levels */
 enum { F_VELOCITY, F_GATE, F_PROBABILITY, F_RATCHET, F_CONDITION, F_TIE, F_OFFSET, FIELDS };
 enum { T_CHANNEL, T_LENGTH, T_DIVISION, T_SWING, T_GATE, T_SPICE, T_DIRECTION, T_FOLLOWS, T_SHIFT, T_QUANTIZE, T_CLEAR_AUTOM,
        TRACK_ENTRIES };
-enum { G_BRIGHTNESS, G_PATTERN_CHANGE, G_TEMPO, G_OVERDUB, G_REC_QUANTIZE, G_REC_AUTOM, G_KEYS, G_HOME_CHANNEL,
+enum { G_BRIGHTNESS, G_PATTERN_CHANGE, G_PHRASE, G_TEMPO, G_OVERDUB, G_REC_QUANTIZE, G_REC_AUTOM, G_KEYS, G_HOME_CHANNEL,
        G_AFTERTOUCH, G_SYNC, G_DIN_THRU, G_USB_THRU, G_CV, G_ABOUT, GLOBAL_ENTRIES };
 enum { V_FORMAT, V_REF, V_BEND, V_GATE, V_RETRIG, V_SOURCE_1, V_VOLTS_1, V_SOURCE_2, V_VOLTS_2, V_VIBRATO, V_VIBRATO_RATE,
        CV_ENTRIES };
@@ -43,7 +43,8 @@ typedef struct {
 static const char *const off_on[] = { "Off", "On" };
 static const char *const conditions[MK_COND_COUNT] = { "Always", "1 of 2", "2 of 2", "1 of 3", "1 of 4", "First", "Not first" };
 static const char *const directions[MK_DIR_COUNT] = { "Forward", "Reverse", "Pendulum", "Random" };
-static const char *const pattern_changes[] = { "At the wrap", "At once" };
+static const char *const pattern_changes[] = { "Next bar", "At once" };
+static const char *const phrases[] = { "Auto", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" };
 static const char *const tempo_changes[] = { "When stopped", "Always", "Never" };
 static const char *const key_states[] = { "Home", "Track" };
 static const char *const sync_sources[MK_SYNC_COUNT] = { "Auto", "Internal", "USB", "MIDI Din", "Sync In" };
@@ -92,6 +93,7 @@ static const entry track_entries[TRACK_ENTRIES] = {
 static const entry global_entries[GLOBAL_ENTRIES] = {
     { "Brightness", 1, 10, 1, 0, " of 10", 0 },
     { "Pattern change", 0, 1, 1, pattern_changes, 0, 0 },
+    { "Chain phrase", 0, 5, 1, phrases, 0, 0 },
     { "Tempo on change", 0, 2, 1, tempo_changes, 0, 0 },
     { "Overdub", 0, 1, 1, off_on, 0, 0 },
     { "Rec Quantize", 0, 1, 1, off_on, 0, 0 },
@@ -302,6 +304,10 @@ static int global_get(int which) {
         return level < 1 ? 1 : level > 10 ? 10 : level;
     }
     case G_PATTERN_CHANGE: return s->pattern_change;
+    case G_PHRASE: {
+        int phrase = (s->options & MK_OPT_PHRASE) >> MK_OPT_PHRASE_SHIFT;
+        return phrase > 5 ? 0 : phrase;
+    }
     case G_TEMPO: return s->tempo_follows_pattern;
     case G_OVERDUB: return s->overdub;
     case G_REC_QUANTIZE: return !(s->options & MK_OPT_REC_UNQUANTIZED);
@@ -325,6 +331,7 @@ static void global_set(int which, int value) {
     switch (which) {
     case G_BRIGHTNESS: s->brightness = (uint8_t)(value * BRIGHTEST / 10); break;
     case G_PATTERN_CHANGE: s->pattern_change = (uint8_t)value; break;
+    case G_PHRASE: s->options = (uint8_t)((s->options & ~MK_OPT_PHRASE) | value << MK_OPT_PHRASE_SHIFT); break;
     case G_TEMPO: s->tempo_follows_pattern = (uint8_t)value; break;
     case G_OVERDUB: s->overdub = (uint8_t)value; break;
     case G_REC_QUANTIZE: s->options = (uint8_t)(value ? s->options & ~MK_OPT_REC_UNQUANTIZED : s->options | MK_OPT_REC_UNQUANTIZED); break;

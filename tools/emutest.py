@@ -562,26 +562,43 @@ def check_mk_chain() -> str:
     shown = small_text(board).replace("0n", "On")  # the small font's O and 0 look alike
     assert "1 1 2 1" in shown and "4 of 32" in shown and "Chain On" in shown, shown
     tap(board, "encoder", 80, 900)  # closes the page and saves the chain
-    order = [53, 55, 53, 55, 60, 53, 55]  # 1 1 2 1, the second 1 played again rather than skipped
+    # 1 1 2 1, the second 1 played again rather than skipped. Chain phrase Auto: each entry plays
+    # its longest track rounded up to a bar, so the two-step pattern plays eight times.
+    bar = {1: [53, 55] * 8, 2: [60] * 16}
+    order = bar[1] + bar[1] + bar[2] + bar[1]
     tap(board, "play", 40, 0)
-    board.run(1800)
+    board.run(8300)
     tap(board, "stop")
     played = [n for _c, n in notes(board)]
-    assert played[:14] == order * 2, played
+    assert played[: len(order) + 1] == order + [53], played
     again = mk2000(flash=bytes(board.flash.mem))
     tap(again, "play", 40, 0)
-    again.run(950)
+    again.run(2100)
     played = [n for _c, n in notes(again)]
-    assert played[:7] == order, f"the chain after a restart: {played}"
+    assert played[:17] == bar[1] + [53], f"the chain after a restart: {played}"
     hold(again, "shift")
     tap(again, "k4")  # picking a pattern by hand switches the chain off
     let_go(again, "shift")
-    again.run(300)  # pattern 1 takes over at the next wrap
+    again.run(2100)  # pattern 1 takes over at the next bar
     again.midi_out.clear()
     again.run(1000)
     played = [n for _c, n in notes(again)]
     assert len(played) >= 7 and set(played) == {53, 55}, played
     return "chain 1 1 2 1 plays in order and wraps, survives a restart, and a pattern picked by hand ends it"
+
+
+def check_mk_play_again() -> str:
+    board = mk2000()
+    mk_record_steps(board, ("k0", "k2", "k4", "k5"))  # F G A Bb
+    board.midi_out.clear()
+    tap(board, "play", 40, 0)
+    board.run(300)
+    tap(board, "play", 40, 0)  # while playing: changes nothing
+    board.run(400)
+    tap(board, "stop")
+    played = [n for _c, n in notes(board)]
+    assert played[:6] == [53, 55, 57, 58, 53, 55], f"Play while playing restarted the pattern: {played}"
+    return "Play while playing goes on where it was"
 
 
 def check_mk_identity() -> str:
@@ -924,7 +941,7 @@ def check_mk_global_menu() -> str:
     shift_key(board, "k4")
     tap(board, "play", 40, 0)
     shift_key(board, "k5")
-    board.run(500)
+    board.run(2100)  # the new pattern takes over at the next bar
     interval = clock_interval(board, 400)
     tap(board, "stop")
     assert near(interval, 20.83, 0.1), f"Tempo on change, When stopped: a running tempo stays, got {interval}"
@@ -934,7 +951,7 @@ def check_mk_global_menu() -> str:
     shift_key(board, "k4")
     tap(board, "play", 40, 0)
     shift_key(board, "k5")
-    board.run(500)
+    board.run(2100)  # the new pattern takes over at the next bar
     interval = clock_interval(board, 400)
     tap(board, "stop")
     assert near(interval, 60000 / 140 / 24, 0.1), f"Tempo on change, Always: the new pattern's tempo, got {interval}"
@@ -2188,6 +2205,7 @@ CHECKS = {
     "mk2000 track settings": check_mk_track_settings,
     "mk2000 global settings": check_mk_global_settings,
     "mk2000 chain": check_mk_chain,
+    "mk2000 play again": check_mk_play_again,
     "mk2000 edit keys": check_mk_edit_keys,
     "mk2000 solo tempo transpose": check_mk_solo_tempo_transpose,
     "mk2000 step fields": check_mk_step_fields,

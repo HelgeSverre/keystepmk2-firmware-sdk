@@ -359,7 +359,7 @@ typedef struct {
     uint8_t seq_on, arp_on;
     uint8_t overdub;
     uint8_t brightness;                 /* button lights, 0 to 255 */
-    uint8_t pattern_change;             /* 0 = when track 1 wraps, 1 = at once */
+    uint8_t pattern_change;             /* a pattern picked while playing: 0 = at the next bar, 1 = at once */
     uint8_t tempo_follows_pattern;      /* 0 = only when stopped, 1 = always, 2 = never */
     uint8_t sync_source;                /* MK_SYNC_ */
     mk_arp_settings arp;
@@ -376,8 +376,11 @@ enum {
     MK_OPT_REC_UNQUANTIZED = 1,         /* Rec Quantize Off: live notes keep their timing */
     MK_OPT_NO_AUTOM = 2,                /* Rec Autom Off: the strips, pressure and pedal are not recorded */
     MK_OPT_AFTERTOUCH = 12,             /* two bits: 0 = medium, 1 = low, 2 = high sensitivity, 3 = off */
+    MK_OPT_PHRASE = 0x70,               /* three bits: how long a chain entry plays. 0 = Auto (its longest
+                                           track, rounded up to whole bars), 1 to 5 = 1, 2, 4, 8, 16 bars */
 };
 #define MK_OPT_AFTERTOUCH_SHIFT 2
+#define MK_OPT_PHRASE_SHIFT 4
 
 typedef struct {
     uint8_t on;
