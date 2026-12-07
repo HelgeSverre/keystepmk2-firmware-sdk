@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import os
 import re
 import struct
 import sys
@@ -52,7 +53,7 @@ def stock(**kwargs) -> emu.Board:
 
 
 def sdk(app: str, ms: float = 400, **kwargs) -> emu.Board:
-    image = ROOT / f"sdk/build/{app}/{app}.img"
+    image = ROOT / os.environ.get("EMU_BUILD", "sdk/build") / app / f"{app}.img"  # EMU_BUILD: a frozen copy
     if not image.exists():
         raise FileNotFoundError(f"{image.relative_to(ROOT)} is not built: run `just build {app}`")
     return boot(image, ms, **kwargs)
@@ -324,6 +325,7 @@ def check_mk_sequence() -> str:
     board = mk2000()
     mk_record_steps(board, ("k0", "k7", "hold", "k5"))  # note, note, rest, note
     tap(board, "play", 40, 0)
+    started = board.us - 40_000
     interval = clock_interval(board, 1000)
     played = [n for _c, n in notes(board)]
     assert near(interval, 20.83, 0.1), interval
@@ -331,19 +333,20 @@ def check_mk_sequence() -> str:
     hold(board, "seq")
     tap(board, "k1")  # track 2
     let_go(board, "seq")
-    tap(board, "record")
-    board.run(130)
+    tap(board, "record")  # an empty track: a free take, from the next bar until the bar after Record again
+    board.run(2000 - (board.us - started) / 1000 % 2000 + 130)  # 130 ms into the next bar
     tap(board, "k20", 60)
-    tap(board, "record")
+    tap(board, "record")  # ends at the next bar: a take of one bar, 16 steps
+    board.run(2000 - (board.us - started) / 1000 % 2000 + 50)
     board.midi_out.clear()
-    board.run(1000)
+    board.run(4000)
     second = [n for c, n in notes(board) if c == 1]
-    assert len(second) == 2 and set(second) == {73}, f"the live note comes round once per pass: {second}"
+    assert len(second) == 2 and set(second) == {73}, f"the live note comes round once per bar: {second}"
     hold(board, "seq")
     tap(board, "k4")  # mute track 1
     let_go(board, "seq")
     board.midi_out.clear()
-    board.run(600)
+    board.run(2100)  # a bar: track 2 plays once in it
     assert {c for c, _n in notes(board)} == {1}, "a muted track is silent"
     tap(board, "stop")
     assert bytes(board.midi_out)[-1] == 0xFC and board.outputs()["gate_pin"] == 0
@@ -443,9 +446,7 @@ def check_mk_step_page() -> str:
     tap(board, "encoder")  # into step 1
     step_field(board, 3, 2)  # Ratchet 1 -> 3
     tap(board, "back")
-    hold(board, "seq")
-    tap(board, "k5")  # Seq + the numbered key 2: step 2
-    let_go(board, "seq")
+    turn(board, 1)  # step 2 (Seq + numbered keys 1-8 mute and solo here)
     assert "T1 Step 2" in small_text(board), small_text(board)
     tap(board, "encoder")
     board.midi_out.clear()
@@ -601,6 +602,328 @@ def check_mk_play_again() -> str:
     return "Play while playing goes on where it was"
 
 
+def check_mk_looper() -> str:
+    board = mk2000()
+    tap(board, "play", 40, 0)
+    started = board.us - 40_000
+
+    def to(ms: float) -> None:
+        """Run until `ms` after Play."""
+        board.run(ms - (board.us - started) / 1000)
+
+    def select(track_key: str) -> None:
+        hold(board, "seq")
+        tap(board, track_key)
+        let_go(board, "seq")
+
+    to(100)
+    tap(board, "record")  # track 1 is empty: a free take, armed for the bar at 2 s
+    to(1960)
+    tap(board, "k0", 60, 0)  # F3, 40 ms before the bar: kept for the first step
+    to(2130)
+    tap(board, "k2", 60, 0)  # G3 on step 2
+    to(4100)
+    tap(board, "record")  # 100 ms after the bar: the take ends on that bar, one bar long
+    to(4200)
+    times = timed_notes(board, 4000)
+    heard = [n for _t, n in times]
+    assert heard[:3] == [53, 55, 53], f"a one-bar loop of F3 and G3: {times}"
+    assert near(times[1][0] - times[0][0], 125, 6) and near(times[2][0] - times[0][0], 2000, 6), times
+
+    select("k1")  # track 2, empty
+    to(8300)
+    tap(board, "record")  # armed for 10 s
+    to(10_400)
+    tap(board, "record")  # nothing played: it ends at the bar at 12 s and the track is as it was
+    seen = False
+    for _ in range(50):
+        board.run(50)
+        seen = seen or shows(board, "Nothing recorded")
+    assert seen, all_text(board)
+
+    to(14_100)
+    tap(board, "record")  # track 2 again: armed for 16 s
+    to(16_130)
+    tap(board, "k4", 60, 0)  # A3 on track 2, step 2
+    to(16_500)
+    select("k2")  # track 3: track 2's take ends at 18 s, track 3's begins there
+    tap(board, "k20", 60, 0)  # goes to track 3 now, before its take: not recorded anywhere
+    to(18_250)
+    tap(board, "k5", 60, 0)  # Bb3 on track 3, step 3
+    to(18_400)
+    tap(board, "record")  # track 3's take ends at 20 s
+    to(20_100)
+    board.midi_out.clear()
+    to(22_100)
+    played = notes(board)
+    assert (1, 57) in played and (2, 58) in played, f"track 2 kept A3, track 3 got Bb3: {played}"
+    assert (2, 73) not in played and (1, 73) not in played and (1, 58) not in played, played
+
+    select("k3")  # track 4
+    tap(board, "record")  # armed for 24 s
+    to(24_380)
+    tap(board, "k7", 60, 0)  # C4 on track 4, step 4
+    to(25_000)
+    tap(board, "stop")  # ends the take: one bar, the note kept
+    assert not shows(board, "Nothing recorded"), all_text(board)
+    board.midi_out.clear()
+    tap(board, "play", 40, 0)
+    board.run(2100)
+    assert (3, 60) in notes(board), f"Stop kept the take: {notes(board)}"
+    tap(board, "stop")
+    return "free takes start on the bar, keep a note played just before it, end on a bar or at Stop; an empty take changes nothing; a track change hands over at the bar"
+
+
+def check_mk_lengths() -> str:
+    board = mk2000()
+    mk_record_steps(board, ("k0", "k2", "k4", "k5"))  # F3 G3 A3 Bb3: four steps
+    hold(board, "shift", "tempo")
+    assert shows(board, "4 st"), all_text(board)
+    tap(board, "k5")  # the numbered key 2: two bars, at once while stopped
+    assert shows(board, "2 bars"), all_text(board)
+    let_go(board, "tempo", "shift")
+    times = [t for t, _c, _n, v in play_from_top(board, 4300) if v]
+    assert near(times[4] - times[0], 4000, 6), f"the four steps, then two bars on: {times}"
+    shift_key(board, "k31")  # Undo
+    hold(board, "shift", "tempo")
+    assert shows(board, "4 st"), f"Undo: four steps again {all_text(board)}"
+    let_go(board, "tempo", "shift")
+
+    tap(board, "play", 40, 0)  # while playing, length and division wait for the end of the track's loop
+    board.run(130)
+    hold(board, "shift", "tempo")
+    turn(board, 1)  # five steps
+    assert shows(board, "5 st"), all_text(board)
+    let_go(board, "tempo", "shift")
+    board.run(1000)
+    times = [t for t, _n in timed_notes(board, 1300)]
+    gaps = [round(b - a) for a, b in itertools.pairwise(times)]
+    assert any(near(g, 250, 6) for g in gaps) and all(near(g, 125, 6) or near(g, 250, 6) for g in gaps), (
+        f"five steps, the fifth a rest: {gaps}"
+    )
+    shift_key(board, "k21")  # Time Div faster (the boxed NEXT LOOP under it is dark text the reader skips)
+    assert shows(board, "Time Div") and shows(board, "1/32"), all_text(board)
+    board.run(1300)
+    times = [t for t, _n in timed_notes(board, 700)]
+    gaps = [round(b - a) for a, b in itertools.pairwise(times)]
+    assert all(near(g, 62.5, 4) or near(g, 125, 4) for g in gaps), f"1/32 from the next loop: {gaps}"
+    tap(board, "stop")
+    return "Shift + Tempo: n bars on the numbered keys, steps on the encoder, Undo; length and Time Div wait for the track's loop while playing"
+
+
+def check_mk_step_page_mute() -> str:
+    board = mk2000()
+    mk_record_steps(board, ("k0",))
+    hold(board, "seq")
+    tap(board, "k1")
+    let_go(board, "seq")
+    mk_record_steps(board, ("k7",))  # track 2: C4 on channel 2
+    hold(board, "seq")
+    turn(board, 1)  # the step page of track 2
+    let_go(board, "seq")
+    tap(board, "play", 40, 0)
+    board.run(300)
+    hold(board, "seq")
+    tap(board, "k5")  # Seq + numbered 2 on the step page: mute track 2, as on Home
+    let_go(board, "seq")
+    assert "T2 Step 1" in small_text(board), f"the page stays: {small_text(board)}"
+    board.run(200)
+    heard = set(notes(board) and [])
+    board.midi_out.clear()
+    board.run(600)
+    heard = {c for c, _n in notes(board)}
+    assert heard == {0}, f"only track 1 sounds: {heard}"
+    hold(board, "seq")
+    tap(board, "k5")
+    let_go(board, "seq")
+    board.run(600)
+    assert {c for c, _n in notes(board)} == {0, 1}, "track 2 again"
+    tap(board, "stop")
+    return "Seq + numbered 1-4 mutes over the step page without leaving it"
+
+
+def check_mk_arp_rate_gate() -> str:
+    board = mk2000()
+    tap(board, "arp")
+    hold(board, "arp")
+    tap(board, "k21")  # Arp + Time Div faster: the arp's rate
+    assert shows(board, "1/32"), all_text(board)
+    let_go(board, "arp")
+    board.run(1300)
+    board.press("k7")
+    times = timed_notes(board, 500)
+    board.release("k7")
+    gaps = [round(b - a) for (a, _), (b, _) in itertools.pairwise(times)]
+    assert gaps and all(near(g, 62.5, 4) for g in gaps), f"1/32 at 120: {gaps}"
+    board.run(1300)
+    hold(board, "arp")
+    board.set_touch(1, 0.9)  # Arp + Bend strip: the gate
+    board.run(100)
+    gate = re.search(r"Gate (\d+) %", all_text(board))
+    assert gate and int(gate.group(1)) > 50, f"the gate from the strip: {all_text(board)}"
+    data = sent(board)
+    board.set_touch(1, None)
+    let_go(board, "arp")
+    assert not any(b & 0xF0 == 0xE0 for b in data), f"no bend while it sets the gate: {data.hex()}"
+    return "Arp + Time Div keys set the arp's rate, Arp + Bend strip its gate"
+
+
+def check_mk_arp_record() -> str:
+    board = mk2000()
+    tap(board, "arp")
+    tap(board, "play", 40, 0)
+    board.run(100)
+    tap(board, "record")  # a free take on track 1, from the bar at 2 s
+    board.press("k7")  # C4 held: the arp plays it on the 1/16 grid
+    board.press("k11")
+    board.run(1850 + 2000)
+    tap(board, "record")  # ends at the bar at 4 s
+    board.release("k7")
+    board.release("k11")
+    board.run(300)
+    tap(board, "arp")  # the arp off: what plays is the track
+    tap(board, "stop")
+    heard = played(board, 1000)
+    assert set(heard) == {60, 64} and len(heard) >= 8, f"the arp's notes on every 1/16 step: {heard}"
+    assert all(a != b for a, b in itertools.pairwise(heard)), f"in the arp's order, Up: {heard}"
+    return "a take with the arp on records what the arp played"
+
+
+def check_mk_arp_to_seq_playing() -> str:
+    board = mk2000()
+    tap(board, "arp")
+    tap(board, "play", 40, 0)
+    board.run(300)
+    for key in ("k7", "k11"):
+        board.press(key)
+        board.run(20)
+    board.run(300)
+    shift_key(board, "arp")  # Arp To Seq while playing: the track takes over at the next bar
+    for key in ("k7", "k11"):
+        board.release(key)
+    board.run(2000)
+    board.midi_out.clear()
+    board.run(1000)
+    heard = [n for _c, n in notes(board)]
+    assert set(heard) == {60, 64} and len(heard) == 8, f"the track plays the arp's notes once, not twice: {heard}"
+    tap(board, "arp")  # the arp again, on a track that has notes now: Arp To Seq asks first
+    board.press("k9")
+    board.run(300)
+    shift_key(board, "arp")
+    assert shows(board, "has notes"), all_text(board)
+    board.release("k9")
+    board.midi_out.clear()
+    board.run(500)
+    tap(board, "stop")
+    board.run(100)
+    assert balanced(bytes(board.midi_out)), "nothing left sounding"
+    return "while playing, Arp To Seq hands over at the bar with no doubled or hanging notes; a track with notes asks first"
+
+
+def check_mk_handover() -> str:
+    board = mk2000()
+    board.set_touch(1, 1.0)  # bend up on track 1's channel
+    board.run(100)
+    board.midi_out.clear()
+    hold(board, "seq")
+    tap(board, "k1")  # track 2: the keys and the strips go to channel 2
+    let_go(board, "seq")
+    board.run(100)
+    data = bytes(b for b in board.midi_out if b < 0xF8)
+    assert bytes([0xE0, 0x00, 0x40]) in data, f"channel 1 bend back to the centre: {data.hex()}"
+    assert any(data[i] == 0xE1 and data[i + 2] > 0x40 for i in range(len(data) - 2)), (
+        f"and up on channel 2: {data.hex()}"
+    )
+    board.set_touch(1, None)
+    return "a held Bend strip is centred on the old channel and sent on the new one when the track changes"
+
+
+def check_mk_undo_group() -> str:
+    board = mk2000()
+    mk_record_steps(board, ("k7",))
+    for _ in range(3):
+        shift_key(board, "k26")  # Octave + three times in a row: one undo
+    assert played(board, 300)[:1] == [96], "three octaves up"
+    shift_key(board, "k31")
+    assert played(board, 300)[:1] == [60], "one Undo takes all three back"
+    return "repeated adjustments are undone in one step"
+
+
+def check_mk_acceptance() -> str:
+    """The workflow the redesign is for: four synths at 138 BPM, built up without stopping or a menu."""
+    board = mk2000()
+    hold(board, "tempo")
+    turn(board, 18)  # 120 -> 138
+    let_go(board, "tempo")
+    assert shows(board, "138.0"), all_text(board)
+    bar = 4 * 60_000 / 138
+    tap(board, "play", 40, 0)
+    started = board.us - 40_000
+
+    def to_bar(n: float) -> None:
+        board.run(n * bar - (board.us - started) / 1000)
+
+    def select(key: str) -> None:
+        hold(board, "seq")
+        tap(board, key)
+        let_go(board, "seq")
+
+    to_bar(0.5)
+    tap(board, "record")  # track 1, empty: a free take from bar 1
+    to_bar(1.05)
+    for key in ("k0", "k4", "k7", "k4"):  # a bass line on the beats
+        tap(board, key, 60, bar / 4 - 60)
+    tap(board, "record")  # ends on bar 2: one bar, looping
+    select("k1")  # track 2: a two-bar take
+    to_bar(2.5)
+    tap(board, "record")
+    to_bar(3.05)
+    for key in ("k12", "k14", "k16", "k19", "k16", "k14"):
+        tap(board, key, 80, bar / 3 - 80)
+    tap(board, "record")
+    to_bar(5.2)
+    select("k2")  # track 3: the arp's pattern, handed over at a bar
+    tap(board, "arp")
+    for key in ("k11", "k14", "k18"):
+        board.press(key)
+        board.run(15)
+    board.run(300)
+    shift_key(board, "arp")
+    for key in ("k11", "k14", "k18"):
+        board.release(key)
+    to_bar(6.3)
+    select("k3")  # track 4: two bars chosen first, then recorded into
+    hold(board, "shift", "tempo")
+    tap(board, "k5")
+    let_go(board, "tempo", "shift")
+    tap(board, "record")
+    to_bar(7.1)
+    tap(board, "k9", 60, 0)
+    to_bar(7.6)
+    tap(board, "record")
+    hold(board, "seq")
+    tap(board, "k4")  # mute track 1 for a bar, at once
+    let_go(board, "seq")
+    to_bar(9)
+    hold(board, "seq")
+    tap(board, "k4")
+    let_go(board, "seq")
+    board.midi_out.clear()
+    window = board.us
+    to_bar(11)
+    window = (board.us - window) / 1000
+    data = bytes(board.midi_out)
+    heard = {c for c, _n in notes(board)}
+    assert heard == {0, 1, 2, 3}, f"four tracks on four channels: {heard}"
+    clocks = data.count(0xF8)
+    assert near(clocks, window / (60_000 / 138 / 24), 2), f"the clock never stopped: {clocks} clocks in {window:.0f} ms"
+    assert 0xFC not in data and 0xFA not in data, "no Stop or Start was sent along the way"
+    tap(board, "stop")
+    board.run(100)
+    assert balanced(bytes(board.midi_out)), "nothing left sounding"
+    return "four tracks at 138 BPM: two free takes, Arp To Seq, a fixed two-bar take and a mute, without stopping"
+
+
 def check_mk_identity() -> str:
     board = mk2000()
     info = board.usb.host.enumerate()
@@ -651,9 +974,18 @@ def check_mk_arp() -> str:
     hold(board, "shift", "stop")
     tap(board, "k12")  # home channel 9 while it runs
     let_go(board, "stop", "shift")
+    board.run(300)
+    tail = bytes(board.midi_out)
+    board.midi_out.clear()
+    board.run(400)
+    assert notes(board) == [] and balanced(tail), "the keys went elsewhere: the latched notes end, none left on"
+    board.press("k7")  # a key now: the arp plays it on the home channel
+    board.run(20)
+    board.release("k7")  # and Hold keeps it
     board.midi_out.clear()
     board.run(500)
-    assert {c for c, _n in notes(board)} == {8}, "the arp follows the keys to the home channel"
+    heard = notes(board)
+    assert heard and {c for c, _n in heard} == {8}, f"the arp follows the keys to the home channel: {heard}"
     board.midi_out.clear()
     tap(board, "arp")  # off
     board.run(300)
@@ -672,7 +1004,7 @@ def check_mk_arp() -> str:
     assert held.count(0x98) == 1 and 0x88 not in held and bytes(board.midi_out).count(0x88) == 1, (
         "Hold latches a played note"
     )
-    return "Up over three keys, Down over two octaves, latch, the arp follows a channel change, Hold latches notes"
+    return "Up over three keys, Down over two octaves, latch, a channel change ends the latched notes and the arp follows it, Hold latches notes"
 
 
 def all_text(board: emu.Board) -> str:
@@ -758,7 +1090,7 @@ def check_mk_edit_keys() -> str:
     shift_key(board, "k26")
     shift_key(board, "k27")  # Double: eight steps
     hold(board, "shift", "tempo")
-    assert shows(board, "8 steps"), all_text(board)
+    assert shows(board, "8 st"), all_text(board)
     let_go(board, "tempo", "shift")
     assert played(board, 1100)[:8] == base * 2
     for key, gap in (("k21", 62.5), ("k20", 125), ("k20", 250), ("k21", 125), ("k22", 250 / 3), ("k22", 125)):
@@ -774,7 +1106,7 @@ def check_mk_edit_keys() -> str:
     assert shows(board, "Reloaded"), all_text(board)
     board.run(1300)
     hold(board, "shift", "tempo")
-    assert shows(board, "4 steps"), f"Reload returns to the saved pattern: {all_text(board)}"
+    assert shows(board, "4 st"), f"Reload returns to the saved pattern: {all_text(board)}"
     let_go(board, "tempo", "shift")
     assert played(board)[:4] == base
     return "nudge, octave, double, time division slower, faster and triplet, clear, undo, reload"
@@ -851,7 +1183,7 @@ def check_mk_step_fields() -> str:
     assert near(length, 62.5, 4) and near(tied, 125, 4), f"a tied step lasts until the next: {length} then {tied}"
     hold(board, "seq")
     turn(board, 1)
-    tap(board, "k4")  # Seq + the numbered key 1: step 1
+    tap(board, "k12")  # Seq + the numbered key 9: page 1, at the same place: step 1
     let_go(board, "seq")
     tap(board, "encoder")
     step_field(board, 5, -1)
@@ -861,7 +1193,7 @@ def check_mk_step_fields() -> str:
     assert played(board, 1040)[:6] == [53, 55, 55, 53, 55, 55], "a 1 of 2 step plays every other pass"
     hold(board, "shift", "tempo")
     turn(board, 18)
-    assert shows(board, "20 steps"), all_text(board)
+    assert shows(board, "20 st"), all_text(board)
     let_go(board, "tempo", "shift")
     hold(board, "seq")
     turn(board, 1)
@@ -1121,7 +1453,7 @@ def check_mk_mutate() -> str:
     mk_record_steps(board, ("k7", "k9", "k11", "k12", "k14", "k16", "k18", "k19"))
     assert played(board, 1040)[:8] == original
     seen = []
-    for _ in range(4):
+    for _ in range(12):  # enough presses to tell variations of the original from a chain of variations
         tap(board, "mutate")
         assert shows(board, "Track Mutated"), all_text(board)
         variation = played(board, 1040)[:8]
@@ -1131,7 +1463,9 @@ def check_mk_mutate() -> str:
         board.run(37)
     assert len(set(seen)) >= 3, f"every press is a new variation: {seen}"
     kept = sum(a == b for v in seen for a, b in zip(v, original, strict=True))
-    assert kept >= 8, f"variations of the original, not of each other: most steps stay ({kept} of 32)"
+    # From the original each press keeps about 2.2 of 8 steps; chained, it drifts toward none. Over 12
+    # presses 18 kept passes 98% of seeds for the first and 0.7% for the second (host-measured).
+    assert kept >= 18, f"variations of the original, not of each other: steps stay ({kept} of 96)"
     shift_key(board, "mutate")
     assert shows(board, "Mutate Reset"), all_text(board)
     assert played(board, 1040)[:8] == original, "Shift + Mutate: the track as it was"
@@ -1370,10 +1704,10 @@ def check_mk_shared_notes() -> str:
     mk_record_steps(board, ("k7", "k9", "k11"))
     hold(board, "seq")
     turn(board, 1)
-    tap(board, "k5")  # step 2, with Seq still held
+    let_go(board, "seq")
+    turn(board, 1)  # step 2
     assert "T1 Step 2" in small_text(board) and "Hold: rest" in small_text(board), small_text(board)
     tap(board, "hold")
-    let_go(board, "seq")
     assert shows(board, "Rest") and "click: edit" in small_text(board), all_text(board)
     tap(board, "back")
     assert played(board, 760)[:4] == [60, 64, 60, 64], "the step is a rest; the track keeps its length"
@@ -1428,8 +1762,9 @@ def check_mk_step_list() -> str:
     assert "T1 Step 7" in small_text(board) and "past end" in small_text(board), small_text(board)
     tap(board, "k19")
     assert shows(board, "C5"), all_text(board)
+    turn(board, -4)  # back to step 3
     hold(board, "seq")
-    tap(board, "k6")  # Seq + numbered key 3
+    tap(board, "k12")  # Seq + numbered key 9: page 1 of 16 steps, the same place on it
     assert "T1 Step 3" in small_text(board), small_text(board)
     turn(board, 1)  # Seq + turn: a page of 16 on
     assert "T1 Step 19" in small_text(board) and "past end" in small_text(board), small_text(board)
@@ -1455,20 +1790,15 @@ def check_mk_step_list() -> str:
     assert "T1 Step 3" in small_text(board) and shows(board, "E4"), all_text(board)
     tap(board, "back")
     first = [n for _t, _c, n, v in play_from_top(board, 800) if v]
-    assert first[:8] == [60, 64, 62, 64, 60, 64, 62, 64], f"three steps still: the note on step 7 is silent: {first}"
+    assert first[:5] == [60, 64, 62, 64, 72], f"a note past the end lengthens the track to its bar: it plays: {first}"
     hold(board, "shift", "tempo")
-    turn(board, 4)
-    assert shows(board, "7 steps"), all_text(board)
+    assert shows(board, "1 bar"), all_text(board)
     let_go(board, "tempo", "shift")
-    longer = [n for _t, _c, n, v in play_from_top(board, 1000) if v]
-    assert longer[:5] == [60, 64, 62, 64, 72], f"with the length at 7 the waiting note plays: {longer}"
     tap(board, "seq")  # a tap still switches the tracks off
     assert played(board, 400) == [], "Seq tapped: tracks off"
-    assert "Seq off" in all_text(board) and "T1" not in small_text(board).split("KBD")[0], (
-        f"and Home says so: {all_text(board)}"
-    )
+    assert "Seq off" in all_text(board), f"and Home says so: {all_text(board)}"
     tap(board, "seq")
-    assert "Seq off" not in all_text(board) and "T1" in small_text(board), all_text(board)
+    assert "Seq off" not in all_text(board), all_text(board)
     return "keys enter notes in the step list, Seq + key goes to a step, steps past the length are edited and wait"
 
 
@@ -1485,7 +1815,7 @@ def check_mk_spice() -> str:
             elif n in on:
                 start, velocity = on.pop(n)
                 out.append((start, velocity, t - start))
-        return [(v, g) for _s, v, g in sorted(out)[:8]]
+        return [(v, g) for s, v, g in sorted(out)[:8] if s < 990]  # one pass: 8 steps of 125 ms
 
     def strip(which: int, position: float) -> bytes:
         hold(board, "shift")
@@ -1511,7 +1841,7 @@ def check_mk_spice() -> str:
     assert 4 <= len(spiced) <= 8, f"at full Spice a step may be left out, as stock: {spiced}"
     assert all(abs(v - plain[0][0]) <= 34 for v in velocities), f"velocities by 32 at most, as stock: {velocities}"
     again = one_pass()
-    assert [v for v, _g in again] == velocities, "the same on every pass"
+    assert [v for v, _g in again] == velocities, f"the same on every pass: {spiced} then {again}"
     hold(board, "shift")
     for _ in range(3):  # three quick taps on the Spice strip
         board.set_touch(0, 1.0)
@@ -1878,7 +2208,7 @@ def clocked(board: emu.Board, interval: float, count: int, send=None) -> list[tu
 
 def ext_tempo(board: emu.Board) -> float:
     """The tempo the home screen shows for the clock it follows, or 0."""
-    m = re.search(r"Ext Tempo: (\d+\.\d)", small_text(board))
+    m = re.search(r"Ext (\d+\.\d)", small_text(board))
     return float(m[1]) if m else 0.0
 
 
@@ -1902,7 +2232,7 @@ def check_mk_sync_midi() -> str:
     board = mk2000()
     mk_record_steps(board, ("k0", "k2", "k4", "k5"))
     global_setting(board, "Clock Receive", 3)  # MIDI Din
-    assert "Ext Tempo: --" in small_text(board), small_text(board)
+    assert "Ext --" in small_text(board), small_text(board)
     board.midi_in.append(0xFA)
     board.midi_out.clear()
     slow = clocked(board, 60000 / 120 / 24, 96)  # four beats at 120 BPM
@@ -1976,7 +2306,7 @@ def check_mk_sync_auto() -> str:
     assert all(near(g, 100, 2) for g in gaps(found)), gaps(found)
     board.midi_in.append(0xFC)
     board.run(2500)
-    assert "Tempo: 120.0" in small_text(board) and "Ext" not in small_text(board), small_text(board)
+    assert "120.0" in small_text(board) and "Ext" not in small_text(board), small_text(board)
     tap(board, "play", 40, 0)
     board.midi_out.clear()
     board.run(1000)
@@ -2059,10 +2389,12 @@ def note_ons(board: emu.Board) -> list[int]:
 
 
 def record_live_at(board: emu.Board, key: str, note: int, after: float) -> float:
-    """Play, Record on, `key` played `after` ms past the track's first note (F3), Record off, Stop.
-    Returns when the key's note went out, in ms past that F3; checks it sounded once in that pass."""
+    """Play, Record on, `key` played `after` ms past the track's first note (F3) in the take, which
+    begins at the next bar, Record off, Stop. Returns when the key's note went out, in ms past that
+    F3; checks it sounded once in that pass."""
     tap(board, "play", 40, 0)
     tap(board, "record")
+    board.run(1900)  # the take begins on the bar: 2 s after Play
     board.midi_out.clear()
     for _ in range(1000):
         board.run(1)
@@ -2135,8 +2467,8 @@ def check_mk_rec_quantize() -> str:
     assert len(snapped) == 2 and all(near(t, 375, 3) for t in snapped), f"Rec Quantize On: on the step: {snapped}"
     hold(again, "seq")
     turn(again, 1)
-    tap(again, "k6")  # Seq + numbered key 3: step 3, A3
     let_go(again, "seq")
+    turn(again, 2)  # step 3, A3
     tap(again, "encoder")
     turn(again, 6)  # Offset, after Tie
     tap(again, "encoder")
@@ -2167,12 +2499,12 @@ def check_mk_count_in() -> str:
     assert started is not None and near(started, 2000, 12), f"the pattern starts after a bar of 2 s: {started}"
     board.run(started + 2250 - (board.us - pressed) / 1000 - 30)  # to the third step of the second pass
     tap(board, "k7", 60)
-    tap(board, "record")
-    board.run(1500)
+    tap(board, "record")  # a free take from the first tick: ends at the next bar, two bars long
+    board.run(2000)
     board.midi_out.clear()
-    times = [(t, n) for t, n in timed_notes(board, 4000)]
+    times = [(t, n) for t, n in timed_notes(board, 8000)]
     assert {n for _t, n in times} == {60} and len(times) == 2, f"only the note played after the count-in: {times}"
-    assert near(times[1][0] - times[0][0], 2000, 3), times
+    assert near(times[1][0] - times[0][0], 4000, 3), times
     tap(board, "stop")
     tap(board, "record")
     tap(board, "play")
@@ -2206,6 +2538,15 @@ CHECKS = {
     "mk2000 global settings": check_mk_global_settings,
     "mk2000 chain": check_mk_chain,
     "mk2000 play again": check_mk_play_again,
+    "mk2000 looper": check_mk_looper,
+    "mk2000 lengths": check_mk_lengths,
+    "mk2000 step page mute": check_mk_step_page_mute,
+    "mk2000 arp rate gate": check_mk_arp_rate_gate,
+    "mk2000 arp record": check_mk_arp_record,
+    "mk2000 arp to seq playing": check_mk_arp_to_seq_playing,
+    "mk2000 handover": check_mk_handover,
+    "mk2000 undo group": check_mk_undo_group,
+    "mk2000 acceptance": check_mk_acceptance,
     "mk2000 edit keys": check_mk_edit_keys,
     "mk2000 solo tempo transpose": check_mk_solo_tempo_transpose,
     "mk2000 step fields": check_mk_step_fields,

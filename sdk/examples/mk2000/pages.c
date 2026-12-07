@@ -219,6 +219,21 @@ static void step_set(int which, int value) {
 }
 
 /* A key inside a step: the first key of a chord replaces the step's notes, as step recording does. */
+/* A note entered past the track's length takes the length to the end of that step's bar (or to the
+ * step, when a bar is not a whole number of steps). Playing, the new length waits for the pass. */
+static void extend_to(int step) {
+    mk_track *t = track();
+    int length = mk_engine_queued_length(app.track) ? mk_engine_queued_length(app.track) : t->length;
+    if (step < length) return;
+    int ticks = mk_div_ticks[t->division < MK_DIV_COUNT ? t->division : MK_DIV_16];
+    int per_bar = MK_BAR % ticks ? 1 : MK_BAR / ticks;
+    int to = (step / per_bar + 1) * per_bar;
+    if (to > MK_STEPS) to = MK_STEPS;
+    t->flags |= MK_TRACK_LENGTH_SET;
+    if (mk_engine_playing()) mk_engine_queue_length(app.track, to);
+    else t->length = (uint8_t)to;
+}
+
 static void enter_note(int key, uint8_t note, uint8_t velocity) {
     mk_step *s = step();
     before_edit();
@@ -233,6 +248,7 @@ static void enter_note(int key, uint8_t note, uint8_t velocity) {
     }
     app_unlock(state);
     chord |= 1u << key;
+    extend_to(cursor);
     after_edit();
 }
 
@@ -256,8 +272,8 @@ static int track_get(int which) {
     const mk_track *t = track();
     switch (which) {
     case T_CHANNEL: return t->channel + 1;
-    case T_LENGTH: return t->length;
-    case T_DIVISION: return t->division;
+    case T_LENGTH: return mk_engine_queued_length(app.track) ? mk_engine_queued_length(app.track) : t->length;
+    case T_DIVISION: return mk_engine_queued_division(app.track) >= 0 ? mk_engine_queued_division(app.track) : t->division;
     case T_SWING: return t->swing;
     case T_GATE: return t->gate;
     case T_SPICE: return t->spice > 100 ? 100 : t->spice;
@@ -282,8 +298,15 @@ static void track_set(int which, int value) {
     before_edit();
     switch (which) {
     case T_CHANNEL: t->channel = (uint8_t)(value - 1); break;      /* sounding notes end on the old one */
-    case T_LENGTH: t->length = (uint8_t)value; break;
-    case T_DIVISION: t->division = (uint8_t)value; break;
+    case T_LENGTH:                                      /* playing: at the end of the track's pass */
+        t->flags |= MK_TRACK_LENGTH_SET;
+        if (mk_engine_playing()) mk_engine_queue_length(app.track, value);
+        else t->length = (uint8_t)value;
+        break;
+    case T_DIVISION:
+        if (mk_engine_playing()) mk_engine_queue_division(app.track, value);
+        else t->division = (uint8_t)value;
+        break;
     case T_SWING: t->swing = (uint8_t)value; break;
     case T_GATE: t->gate = (uint8_t)value; break;
     case T_SPICE: t->spice = (uint8_t)value; break;
@@ -604,7 +627,7 @@ int pages_key(int key, uint8_t note, uint8_t velocity, int shift, int seq) {
             enter_note(key, note, velocity);
             return PAGE_KEY_TRACK;
         }
-        if (numbered) jump(cursor / 16 * 16 + key - FIRST_NUMBERED);
+        if (numbered && key - FIRST_NUMBERED >= 8) jump((key - FIRST_NUMBERED - 8) * 16 + cursor % 16);  /* 9-16: page 1-8 */
         return PAGE_KEY_USED;
     default:
         return PAGE_KEY_PLAYS;

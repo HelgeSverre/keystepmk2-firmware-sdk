@@ -55,12 +55,6 @@ char *note_name(char *at, int note) {
 
 /* ---- pieces ---- */
 
-static void keys_label(char *at) {
-    at = put(at, app.recording ? "REC " : "KBD ");
-    if (app.settings.keys_on_track || app.recording) put_number(put(at, "T"), app.track + 1);
-    else put_number(at, app.settings.home_channel + 1);
-}
-
 /* The four tracks: the selected one in a box, muted struck through, empty as dashes. With Seq
  * off no track plays whatever its mute says, so the line says that instead. */
 static void track_line(const char *at_right) {
@@ -81,36 +75,6 @@ static void track_line(const char *at_right) {
     }
 }
 
-static void position_bar(void) {
-    const mk_track *t = &mk_engine_pattern()->track[app.track];
-    int at = mk_engine_position(app.track) * 256 + mk_engine_step_phase(app.track);
-    for (int x = 0; x < KS_OLED_W; x += 2) ks_oled_pixel(x, 31, 1);
-    ks_oled_rect(0, 30, KS_OLED_W * at / (t->length * 256), 2, 1);
-}
-
-/* Following a clock: its tempo as measured, or dashes until it is heard. */
-static void top_line(void) {
-    const mk_pattern *p = mk_engine_pattern();
-    int tempo = app_external_tempo();
-    char line[24], *at = put(line, tempo < 0 ? "Tempo: " : "Ext Tempo: ");
-    if (tempo < 0) tempo = p->tempo;
-    if (tempo) {
-        at = put_number(at, tempo / 10);
-        at = put(at, ".");
-        put_number(at, tempo % 10);
-    } else {
-        put(at, "--");
-    }
-    int x = text(SMALL, 0, TOP, line);
-    const char *division = mk_div_name[p->track[app.track].division];
-    right(SMALL, TOP, division);
-    int root, scale = app_scale(&root);                 /* the scale the keys are held to, where there is room */
-    if (!scale) return;
-    put(put(put(line, mk_root_name[root]), " "), scale & 0x1000 ? "Usr" : mk_scale_short[scale]);
-    int room = KS_OLED_W - ks_font_width(SMALL, division) - x, width = ks_font_width(SMALL, line);
-    if (width + 8 <= room) text(SMALL, x + (room - width) / 2, TOP, line);
-}
-
 static void preset_text(char *at, int slot) {
     at = put_number(put(at, "Bank: "), slot / 16 + 1);
     put_number(put(at, " | Preset: "), slot % 16 + 1);
@@ -118,22 +82,158 @@ static void preset_text(char *at, int slot) {
 
 /* ---- screens ---- */
 
-static void home(void) {
-    char line[32], label[12];
-    top_line();
-    if (app.message) {
-        text(LARGE, 0, MID, app.message);
+/* ---- the four-track overview, the page under everything else ---- */
+
+#define TINY (&tiny_font)
+#define LANE_TOP 9              /* four lanes of 5 rows, a row apart, under the header */
+#define STRIP_X 10              /* the activity strip: x 10 to 99 */
+#define STRIP_W 90
+#define FLAG_X 101
+#define LABEL_R 128
+
+static void tiny_right(int right_x, int y, const char *s) { text(TINY, right_x - ks_font_width(TINY, s), y, s); }
+
+/* Header: tempo, pattern (bank-preset, * unsaved, > the one waiting), where the keys go, transport. */
+static void overview_header(void) {
+    const mk_pattern *p = mk_engine_pattern();
+    char line[24], *at;
+    int tempo = app_external_tempo();
+    at = tempo < 0 ? line : put(line, "Ext ");
+    if (tempo < 0) tempo = p->tempo;
+    if (tempo) put_number(put(put_number(at, tempo / 10), "."), tempo % 10);
+    else put(at, "--");
+    int x = text(SMALL, 0, TOP, line) + 4;
+    if (!app.settings.seq_on) {
+        put(line, "Seq off");
     } else {
-        preset_text(line, app.pending_slot != NO_SLOT ? app.pending_slot : app.slot);
-        char *end = line;
-        while (*end) end++;
-        if (app.pending_slot != NO_SLOT) put(end, " ...");
-        else if (app.dirty) put(end, "*");
-        text(LARGE, 0, MID, line);
+        at = put_number(put(put_number(line, app.slot / 16 + 1), "-"), app.slot % 16 + 1);
+        if (app.dirty) at = put(at, "*");
+        if (app.pending_slot != NO_SLOT) put_number(put(put_number(put(at, ">"), app.pending_slot / 16 + 1), "-"), app.pending_slot % 16 + 1);
     }
-    keys_label(label);
-    track_line(label);
-    if (mk_engine_playing()) position_bar();
+    int end = text(SMALL, x, TOP, line);
+    at = put(line, "Kbd ");                             /* the keyboard's destination, not the selection */
+    if (app.settings.keys_on_track || app.recording) put_number(put(at, "T"), app.track + 1);
+    else put_number(at, app.settings.home_channel + 1);
+    int kbd = LABEL_R - 8 - ks_font_width(SMALL, line);
+    text(SMALL, kbd, TOP, line);
+    int root, scale = app_scale(&root);                 /* the scale the keys are held to, where there is room */
+    if (scale) {
+        put(put(put(line, mk_root_name[root]), " "), scale & 0x1000 ? "Usr" : mk_scale_short[scale]);
+        if (end + 4 + ks_font_width(SMALL, line) <= kbd - 2) text(SMALL, end + 4, TOP, line);
+    }
+    if (mk_engine_playing())                            /* a triangle while playing, a square when stopped */
+        for (int c = 0; c < 4; c++) ks_oled_rect(123 + c, 1 + c, 1, 7 - 2 * c, 1);
+    else
+        ks_oled_rect(123, 2, 5, 5, 1);
+}
+
+/* One track's lane: number (boxed when selected; K after it when the keys play it), the steps that
+ * have notes along the strip with the playhead as a full-height line, a flag and the length. */
+static void overview_lane(int t) {
+    const mk_pattern *p = mk_engine_pattern();
+    const mk_track *tr = &p->track[t];
+    int y = LANE_TOP + 6 * t, playing = mk_engine_playing();
+    char label[8] = { (char)('1' + t), 0 };
+    if (t == app.track) {
+        ks_oled_rect(0, y, 5, 5, 1);
+        ks_oled_ink(0);
+        text(TINY, 1, y, label);
+        ks_oled_ink(1);
+    } else {
+        text(TINY, 1, y, label);
+    }
+    if ((app.settings.keys_on_track || app.recording) && t == app.track) text(TINY, 6, y, "K");
+
+    int free_steps = record_free_steps(t);
+    int length = free_steps ? free_steps : tr->length, used = mk_track_used(tr) || free_steps;
+    int silent = tr->muted || (app.solo && !(app.solo & (1 << t))) || !app.settings.seq_on;
+    int ticks = mk_div_ticks[tr->division < MK_DIV_COUNT ? tr->division : MK_DIV_16];
+    if (STRIP_W / length >= 3) {                        /* room for a cell per step, a pixel apart */
+        for (int s = 0; s < length; s++) {
+            int x = STRIP_X + s * STRIP_W / length, w = (s + 1) * STRIP_W / length - s * STRIP_W / length - 1;
+            if (!mk_step_used(&tr->step[s])) ks_oled_pixel(x + w / 2, y + 2, 1);
+            else if (!silent) ks_oled_rect(x, y + 1, w, 3, 1);
+            else {                                      /* muted or soloed out: hollow */
+                ks_oled_rect(x, y + 1, w, 1, 1);
+                ks_oled_rect(x, y + 3, w, 1, 1);
+            }
+            if (s && (uint32_t)s * ticks % MK_BAR == 0) ks_oled_pixel(x - 1, y + 4, 1);   /* bar lines */
+        }
+    } else {                                            /* a pixel covers one step or more */
+        for (int i = 0; i < STRIP_W; i++) {
+            int from = i * length / STRIP_W, to = (i + 1) * length / STRIP_W;
+            if (to <= from) to = from + 1;
+            int note = 0, bar = 0;
+            for (int s = from; s < to; s++) {
+                note |= mk_step_used(&tr->step[s]);
+                bar |= s && (uint32_t)s * ticks % MK_BAR == 0;
+            }
+            int x = STRIP_X + i;
+            if (note && !silent) ks_oled_rect(x, y + 1, 1, 3, 1);
+            else if (note) {
+                ks_oled_pixel(x, y + 1, 1);
+                ks_oled_pixel(x, y + 3, 1);
+            } else if (!used ? i % 4 == 0 : i % 2 == 0) ks_oled_pixel(x, y + 2, 1);
+            if (bar) ks_oled_pixel(x, y + 4, 1);
+        }
+    }
+    if (playing && used && !mk_engine_restart_waiting(t)) {
+        int at = mk_engine_position(t) * 256 + mk_engine_step_phase(t);
+        int x = STRIP_X + (int)((uint32_t)at * STRIP_W / ((uint32_t)length * 256));
+        if (x >= STRIP_X + STRIP_W) x = STRIP_X + STRIP_W - 1;
+        ks_oled_rect(x, y, 1, 5, 1);
+    }
+
+    /* flag: R recording (blinks on the beat while armed, quickly while ending), M muted, S soloed */
+    int phase = record_track() == t ? record_phase() : record_closing() == t ? TAKE_FINISHING : TAKE_NONE;
+    int beat = app_beat_phase() < MK_PPQN / 2, fast = (ks_millis() / 100) & 1;
+    const char *flag = phase == TAKE_ARMED ? (beat ? "R" : "") : phase == TAKE_FINISHING ? (fast ? "R" : "")
+                     : phase == TAKE_ON ? "R" : tr->muted ? "M" : app.solo & (1 << t) ? "S" : "";
+    if (phase == TAKE_ON) {
+        ks_oled_rect(FLAG_X - 1, y, 5, 5, 1);
+        ks_oled_ink(0);
+        text(TINY, FLAG_X, y, flag);
+        ks_oled_ink(1);
+    } else {
+        text(TINY, FLAG_X, y, flag);
+    }
+
+    /* length: bars ("2B") when whole, else steps; a change waiting for the pass after ">" */
+    int queued = mk_engine_queued_length(t), division = mk_engine_queued_division(t);
+    if (!used && !queued) {
+        tiny_right(LABEL_R, y, "-");
+        return;
+    }
+    int shown = queued ? queued : length, shown_ticks = mk_div_ticks[division >= 0 ? division : tr->division < MK_DIV_COUNT ? tr->division : MK_DIV_16];
+    char *at = label;
+    if (queued || division >= 0) at = put(at, ">");
+    if ((uint32_t)shown * shown_ticks % MK_BAR == 0) put(put_number(at, (int)((uint32_t)shown * shown_ticks / MK_BAR)), "B");
+    else put_number(at, shown);
+    tiny_right(LABEL_R, y, label);
+}
+
+/* Messages and changes made with a gesture: a title, the value large, and NEXT LOOP boxed when
+ * the change waits for the end of a pass. Drawn instead of the overview for app_message's time. */
+static void overlay(void) {
+    if (app.overlay_title[0]) text(SMALL, 0, TOP, app.overlay_title);
+    text(LARGE, 0, MID, app.message);
+    if (app.overlay_queued) boxed(SMALL, 1, LOW, "NEXT LOOP");
+}
+
+static void home(void) {
+    if (app.message) {
+        overlay();
+        return;
+    }
+    if (controls_text()) {                              /* Shift + a strip: the track's gate or Spice */
+        char line[16];
+        put(put_number(put(line, "T"), app.track + 1), " Track");
+        text(SMALL, 0, TOP, line);
+        text(LARGE, 0, MID, controls_text());
+        return;
+    }
+    overview_header();
+    for (int t = 0; t < MK_TRACKS; t++) overview_lane(t);
 }
 
 static void channel_screen(uint32_t buttons) {
@@ -176,16 +276,34 @@ static void tracks_screen(void) {
     track_line(small);
 }
 
+/* "2 bars", "1 bar" or "24 st": bars when the length is a whole number of them. */
+char *length_text(char *at, int length, int division) {
+    int ticks = mk_div_ticks[division < MK_DIV_COUNT ? division : MK_DIV_16];
+    if ((uint32_t)length * ticks % MK_BAR == 0) {
+        int bars = (int)((uint32_t)length * ticks / MK_BAR);
+        return put(put_number(at, bars), bars == 1 ? " bar" : " bars");
+    }
+    return put(put_number(at, length), " st");
+}
+
+/* Shift + Tempo: numbered key n is n bars, the encoder a step. A change while playing waits for
+ * the end of the track's pass and is shown after an arrow. */
 static void length_screen(void) {
     const mk_track *t = &mk_engine_pattern()->track[app.track];
-    char line[16];
+    int queued = mk_engine_queued_length(app.track), division = mk_engine_queued_division(app.track);
+    if (division < 0) division = t->division;
+    int length = queued ? queued : t->length;
+    char line[24];
     put(put_number(put(line, "T"), app.track + 1), " Length");
     text(SMALL, 0, TOP, line);
-    right(SMALL, TOP, "hold + key");
-    put(put_number(line, t->length), " steps");
+    right(SMALL, TOP, queued ? "next loop" : "key = bars");
+    char *at = line;
+    if (queued) at = put(length_text(at, t->length, t->division), ">");
+    length_text(at, length, division);
     text(LARGE, 0, MID, line);
-    int in_page = t->length - app.length_page * 16;     /* how much of this page of 16 the track covers */
-    cells(in_page >= 16 ? 0xFFFF : in_page > 0 ? (1 << in_page) - 1 : 0, in_page >= 1 && in_page <= 16 ? in_page - 1 : -1);
+    int ticks = mk_div_ticks[division < MK_DIV_COUNT ? division : MK_DIV_16];
+    int bars = (int)(((uint32_t)length * ticks + MK_BAR - 1) / MK_BAR);
+    cells(bars >= 16 ? 0xFFFF : (1 << bars) - 1, bars - 1);
 }
 
 static void slots_screen(void) {
@@ -251,8 +369,9 @@ static void arp_screen(void) {
     text(LARGE, 0, MID, mk_arp_mode_name[arp->mode < MK_ARP_MODES ? arp->mode : 0]);
     put(put_number(line, arp->octaves), " oct");
     right(LARGE, MID, line);
-    text(SMALL, 0, LOW, "Keys 1-6: mode");
-    right(SMALL, LOW, mk_div_name[arp->division < MK_DIV_COUNT ? arp->division : MK_DIV_16]);
+    put(put_number(put(line, "Gate "), arp->gate), " %");     /* Arp + Bend strip */
+    text(SMALL, 0, LOW, line);
+    right(SMALL, LOW, mk_div_name[arp->division < MK_DIV_COUNT ? arp->division : MK_DIV_16]);   /* Arp + Time Div keys */
 }
 
 /* Chord held: the preset, or the keys played so far into the user chord. */
@@ -341,7 +460,9 @@ void lights_update(uint32_t buttons) {
     want[KS_LED_CHORD] = app.settings.chord.on ? scale(white, bright) : 0;
     want[KS_LED_PLAY] = playing && beat ? scale(0x00FF20, bright) : playing ? scale(0x00FF20, dim) : 0;
     want[KS_LED_STOP] = playing ? 0 : scale(white, dim);
-    want[KS_LED_RECORD] = counting ? (beat ? scale(0xFF0000, bright) : 0) : app.recording ? scale(0xFF0000, bright) : app.settings.overdub ? scale(0xFF0000, dim) : 0;
+    int take = record_phase(), fast = (ks_millis() / 100) & 1;     /* armed: on the beat; ending: quick */
+    int red = counting || take == TAKE_ARMED ? beat : take == TAKE_FINISHING ? fast : app.recording != REC_OFF;
+    want[KS_LED_RECORD] = red ? scale(0xFF0000, bright) : app.settings.overdub && !app.recording ? scale(0xFF0000, dim) : 0;
     want[KS_LED_HOLD] = app.transpose_hold ? (blink ? scale(white, bright) : 0) : app.latch ? scale(white, bright) : 0;
     want[KS_LED_SHIFT] = buttons & KS_BTN_SHIFT ? scale(white, bright) : 0;
     want[KS_LED_TEMPO] = buttons & KS_BTN_TEMPO ? scale(white, bright) : 0;

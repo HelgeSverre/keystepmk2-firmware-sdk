@@ -14,7 +14,8 @@
  *
  * With Shift held the strips are the stock firmware's Gate and Spice: the Bend strip sets the
  * selected track's gate, the Mod strip its Spice, where the finger is, and nothing is sent. Three
- * taps on the Spice strip within half a second of each other roll the dice. */
+ * taps on the Spice strip within half a second of each other roll the dice. With Arp held the Bend
+ * strip sets the arp's gate the same way. */
 #include "app.h"
 
 #define CENTRE 8192
@@ -41,10 +42,25 @@ static void show(const char *name, int value, uint32_t now) {
 
 const char *controls_text(void) { return shown[0] && (int32_t)(ks_millis() - shown_until) < 0 ? shown : 0; }
 
-/* Shift + a strip. Returns 1 while Shift owns the strip, so it sends nothing. */
+/* Shift + a strip, or Arp + the Bend strip. Returns 1 while the button owns the strip, so it sends
+ * nothing. */
 static int shifted(int strip, uint32_t now) {
     int at = ks_touch(strip), index = strip == KS_STRIP_BEND;
-    if (!(ks_buttons() & KS_BTN_SHIFT)) {
+    uint32_t buttons = ks_buttons();
+    if (strip == KS_STRIP_BEND && buttons & KS_BTN_ARP && !(buttons & KS_BTN_SHIFT)) {
+        if (at >= 0) {
+            int gate = 10 + (at * 80 + 127) / 255;
+            if (gate != app.settings.arp.gate) {
+                app.settings.arp.gate = (uint8_t)gate;
+                app.settings_dirty = 1;
+            }
+            ui_combo_used();                            /* letting go of Arp does not switch it */
+            show("Arp Gate", gate, now);
+        }
+        shift_touch[index] = at >= 0;
+        return 1;
+    }
+    if (!(buttons & KS_BTN_SHIFT)) {
         if (!shift_touch[index]) return 0;
         if (at < 0) shift_touch[index] = 0;             /* Shift went first: the finger still does nothing */
         return 1;
@@ -57,6 +73,7 @@ static int shifted(int strip, uint32_t now) {
     if (strip == KS_STRIP_BEND) {
         int gate = 10 + (at * 80 + 127) / 255;
         if (gate != track->gate) {
+            app_snapshot_for(UNDO_GATE);
             track->gate = (uint8_t)gate;
             app.dirty = 1;
         }
@@ -74,6 +91,7 @@ static int shifted(int strip, uint32_t now) {
         }
         int spice = (at * 100 + 127) / 255;
         if (spice != track->spice) {
+            app_snapshot_for(UNDO_SPICE);
             track->spice = (uint8_t)spice;
             app.dirty = 1;
         }
@@ -164,9 +182,34 @@ static void pedal_poll(uint8_t channel) {
     record(MK_CTL_PEDAL, down ? 127 : 0);
 }
 
+/* The keys went somewhere else: what the controls hold on the old channel is let go there and
+ * taken up on the new one - bend back to the centre, sustain up, pressure to 0. Mod is a setting
+ * on the synth, not something held, and stays. */
+static void hand_over(uint8_t from, uint8_t to) {
+    if (bend != CENTRE) {
+        uint8_t centre[3] = { (uint8_t)(0xE0 | from), CENTRE & 0x7F, CENTRE >> 7 };
+        uint8_t now[3] = { (uint8_t)(0xE0 | to), (uint8_t)(bend & 0x7F), (uint8_t)(bend >> 7) };
+        app_send(centre, 3);
+        app_send(now, 3);
+    }
+    if (pedal) {
+        uint8_t up[3] = { (uint8_t)(0xB0 | from), 64, 0 }, down[3] = { (uint8_t)(0xB0 | to), 64, 127 };
+        app_send(up, 3);
+        app_send(down, 3);
+    }
+    if (pressure) {
+        uint8_t off[2] = { (uint8_t)(0xD0 | from), 0 };
+        app_send(off, 2);
+        pressure = 0;                                   /* sent again on the new channel at the next poll */
+    }
+}
+
 void controls_poll(uint32_t now) {
     static uint32_t ready_at;
+    static int last_channel = -1;
     uint8_t channel = app_keys_channel();
+    if (last_channel >= 0 && channel != last_channel) hand_over((uint8_t)last_channel, channel);
+    last_channel = channel;
     if (app.recording != REC_LIVE) {                    /* the next recording starts afresh */
         snapped = 0;
         for (int c = 0; c < MK_CONTROLLERS; c++) written[c] = -1;

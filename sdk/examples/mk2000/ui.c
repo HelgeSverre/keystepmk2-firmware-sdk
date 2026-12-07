@@ -52,32 +52,94 @@ static void clear_steps(mk_track *t) {
 }
 
 /* Shift + Arp, "To Seq": what the arp plays becomes the selected track, in the arp's time
- * division, gate and swing, so the track then plays what the arp did. Undo brings the track back. */
+ * division, gate and swing, keeping the track's channel. The pattern is taken when Shift + Arp is
+ * pressed. A track with notes is replaced only by a second Shift + Arp within 3 s. Playing, the
+ * track starts at the next bar, silent until then, and the arp stops there so nothing is struck
+ * twice; stopped, the track is filled and the arp goes off at once. Seq stays as it was. Undo
+ * brings the track back. */
+static void arp_forget(void);
+static mk_step to_seq[MK_STEPS];
+static uint8_t to_seq_n, to_seq_track;
+static uint32_t to_seq_until;                           /* the second press must come before this */
+
+static void arp_off(void) {
+    app.settings.arp_on = 0;
+    app.settings_dirty = 1;
+    arp_forget();
+    if (app.latch) {
+        app.latch = 0;
+        mk_arp_hold(0);
+    }
+}
+
+static void to_seq_apply(void) {
+    mk_track *t = track();
+    const mk_arp_settings *arp = &app.settings.arp;
+    int n = to_seq_n, playing = mk_engine_playing();
+    to_seq_n = 0;
+    app_snapshot();
+    uint32_t state = app_lock();
+    memcpy(t->step, to_seq, sizeof t->step);
+    t->division = arp->division < MK_DIV_COUNT ? arp->division : MK_DIV_16;
+    t->gate = arp->gate < 10 ? 10 : arp->gate > 90 ? 90 : arp->gate;
+    t->swing = arp->swing < 50 ? 50 : arp->swing > 75 ? 75 : arp->swing;
+    t->flags |= MK_TRACK_LENGTH_SET;
+    app_unlock(state);
+    if (playing) {
+        uint32_t at = mk_engine_next_bar();
+        mk_engine_restart_at(app.track, at, n, 1);
+        app_arp_until(at);                              /* main.c: the arp's notes stop at the bar */
+    } else {
+        mk_engine_set_length(app.track, n);
+        arp_off();
+    }
+    edited();
+    char title[16], value[16];
+    put(put_number(put(title, "Arp To Seq T"), app.track + 1), "");
+    length_text(value, n, t->division);
+    app_overlay(title, value, playing);
+}
+
 static void arp_to_seq(void) {
-    static mk_step steps[MK_STEPS];
-    mk_steps_clear(steps, MK_STEPS);
-    int n = mk_arp_render(steps, MK_STEPS);
+    uint32_t now = ks_millis();
+    if (to_seq_n && to_seq_track == app.track && (int32_t)(now - to_seq_until) < 0) {
+        to_seq_apply();                                 /* the second press: replace */
+        return;
+    }
+    mk_steps_clear(to_seq, MK_STEPS);
+    int n = mk_arp_render(to_seq, MK_STEPS);
     if (!n) {
         app_message("Arp is empty");
         return;
     }
     mk_track *t = track();
-    const mk_arp_settings *arp = &app.settings.arp;
     for (int s = 0; s < n; s++)                         /* the track's Transpose is added again when it plays */
-        for (int i = 0; i < MK_POLY && steps[s].note[i]; i++) {
-            int note = steps[s].note[i] - t->shift;
-            steps[s].note[i] = (uint8_t)(note < 1 ? 1 : note > 127 ? 127 : note);
+        for (int i = 0; i < MK_POLY && to_seq[s].note[i]; i++) {
+            int note = to_seq[s].note[i] - t->shift;
+            to_seq[s].note[i] = (uint8_t)(note < 1 ? 1 : note > 127 ? 127 : note);
         }
-    app_snapshot();
-    uint32_t state = app_lock();
-    memcpy(t->step, steps, sizeof t->step);
-    t->length = (uint8_t)n;
-    t->division = arp->division < MK_DIV_COUNT ? arp->division : MK_DIV_16;
-    t->gate = arp->gate < 10 ? 10 : arp->gate > 90 ? 90 : arp->gate;
-    t->swing = arp->swing < 50 ? 50 : arp->swing > 75 ? 75 : arp->swing;
-    app_unlock(state);
-    edited();
-    app_message("Arp To Seq");
+    to_seq_n = (uint8_t)n;
+    to_seq_track = app.track;
+    if (mk_track_used(t)) {
+        to_seq_until = now + 3000;
+        char title[16];
+        put(put_number(put(title, "T"), app.track + 1), " has notes");
+        app_overlay(title, "Again: replace", 0);
+        app.message_until = to_seq_until;
+        return;
+    }
+    to_seq_apply();
+}
+
+/* The arp's notes stopped at the bar where a track took them over: now it goes off. */
+static void to_seq_poll(void) {
+    if (app_arp_until(0) && mk_engine_playing() && mk_engine_ticks() > app_arp_until(0)) {
+        app_arp_until(UINT32_MAX);
+        arp_off();
+    } else if (app_arp_until(0) && !mk_engine_playing()) {
+        app_arp_until(UINT32_MAX);
+        arp_off();
+    }
 }
 
 static void step_add(mk_step *step, uint8_t note, uint8_t velocity) {
@@ -99,7 +161,39 @@ static void step_empty(mk_step *step) {
     app_unlock(state);
 }
 
+/* Seq + numbered key 1-4: mute that track, 5-8: solo it while the key is down. Sequenced
+ * playback only: the keys still play. */
+static void mute_or_solo(int key, int number) {
+    if (number < MK_TRACKS) {
+        mk_track *t = &mk_engine_pattern()->track[number];
+        t->muted = !t->muted;
+        mk_engine_mute_changed(number);
+        app.dirty = 1;
+    } else if (number < 2 * MK_TRACKS) {
+        app.solo |= (uint8_t)(1 << (number - MK_TRACKS));
+        key_role[key] = KEY_SOLO;
+        mk_engine_solo(app.solo);
+    }
+}
+
+void ui_combo_used(void) { combo_used = 1; }
+
 /* ---- recording ---- */
+
+static void record_stop(void);
+
+/* Seq + a bank key: the track to edit and record, and the keys play it (Track mode). A live take
+ * moves to it at the next bar; step recording ends. */
+static void select_track(int key) {
+    app.track = (uint8_t)key;
+    if (!app.settings.keys_on_track) {
+        app.settings.keys_on_track = 1;
+        app.settings_dirty = 1;
+    }
+    if (app.recording == REC_LIVE) record_live_track_changed();
+    else if (app.recording) record_stop();
+    app.redraw = 1;
+}
 
 static void record_stop(void) {
     if (app.recording == REC_STEP && rec_replacing && rec_started) {
@@ -111,7 +205,11 @@ static void record_stop(void) {
 }
 
 static void record_start(void) {
-    app.recording = mk_engine_playing() ? REC_LIVE : REC_STEP;
+    if (mk_engine_playing()) {
+        record_live_start();
+        return;
+    }
+    app.recording = REC_STEP;
     app.rec_cursor = 0;
     rec_started = rec_replacing = chord_keys = chord_tie = 0;
     app.redraw = 1;
@@ -127,12 +225,7 @@ static void record_first_note(void) {
     if (app.settings.overdub && was_used) return;
     rec_replacing = 1;
     clear_steps(t);
-    if (app.recording == REC_LIVE && !was_used) {       /* a new track loops with track 1 */
-        const mk_track *first = &mk_engine_pattern()->track[0];
-        t->length = app.track && mk_track_used(first) ? first->length : 16;
-    } else if (app.recording == REC_STEP) {
-        t->length = 1;
-    }
+    t->length = 1;
     mk_engine_edited(app.track);
 }
 
@@ -155,13 +248,11 @@ static void step_advance(void) {
 
 /* What one key played: a note, or its chord in chord mode. */
 static void record_key(const uint8_t *notes, int n, uint8_t velocity) {
-    if (app.recording == REC_LIVE && !mk_engine_playing()) return;     /* still counting in */
-    if (!rec_started) record_first_note();
     if (app.recording == REC_LIVE) {
-        for (int i = 0; i < n; i++) mk_engine_record(app.track, notes[i], velocity, !(app.settings.options & MK_OPT_REC_UNQUANTIZED));
-        app.dirty = 1;
+        record_live_note(notes, n, velocity);
         return;
     }
+    if (!rec_started) record_first_note();
     mk_step *step = &track()->step[app.rec_cursor];
     if (!chord_keys++) step_empty(step);                /* a new chord replaces what the step held */
     for (int i = 0; i < n; i++) step_add(step, notes[i], velocity);
@@ -177,11 +268,47 @@ static void record_rest(void) {
 
 /* ---- the Seq Edit keys, on the selected track ---- */
 
+/* A track's length and time division as they will be: a change waiting for the end of the pass
+ * counts. While playing, changes wait for it; stopped, they are made at once. */
+static int shown_length(void) {
+    int queued = mk_engine_queued_length(app.track);
+    return queued ? queued : track()->length;
+}
+
+static int shown_division(void) {
+    int queued = mk_engine_queued_division(app.track);
+    return queued >= 0 ? queued : track()->division;
+}
+
+static void set_length(int length, int snap) {
+    length = length < 1 ? 1 : length > MK_STEPS ? MK_STEPS : length;
+    if (snap) app_snapshot_for(UNDO_LENGTH);
+    track()->flags |= MK_TRACK_LENGTH_SET;              /* recording keeps it from now on */
+    if (mk_engine_playing()) mk_engine_queue_length(app.track, length);
+    else mk_engine_set_length(app.track, length);
+    edited();
+}
+
 static void set_division(int group, int variant) {
     if (group < 0 || group > 4) return;
-    track()->division = (uint8_t)(group * 3 + variant);
-    edited();
-    app_message(mk_div_name[track()->division]);
+    int division = group * 3 + variant;
+    app_snapshot_for(UNDO_DIVISION);
+    if (mk_engine_playing()) {
+        mk_engine_queue_division(app.track, division);
+        app.dirty = 1;
+    } else {
+        track()->division = (uint8_t)division;
+        edited();
+    }
+    char title[16];
+    put(put_number(put(title, "T"), app.track + 1), " Time Div");
+    app_overlay(title, mk_div_name[division], mk_engine_playing());
+}
+
+/* Steps in a bar at the track's time division; 0 when a bar is not a whole number of steps. */
+static int steps_per_bar(int division) {
+    int ticks = mk_div_ticks[division < MK_DIV_COUNT ? division : MK_DIV_16];
+    return MK_BAR % ticks ? 0 : MK_BAR / ticks;
 }
 
 static void nudge(int by) {
@@ -219,7 +346,7 @@ void ui_quantize(int percent) {
 
 static void edit_key(int key) {
     mk_track *t = track();
-    int group = t->division / 3, variant = t->division % 3;
+    int group = shown_division() / 3, variant = shown_division() % 3;
     switch (key) {
     case 20: set_division(group - 1, variant); break;
     case 21: set_division(group + 1, variant); break;
@@ -230,19 +357,29 @@ static void edit_key(int key) {
     case 26: {
         int shift = t->shift + (key == 26 ? 12 : -12);
         if (shift < -48 || shift > 48) break;
+        app_snapshot_for(UNDO_SHIFT);
         t->shift = (int8_t)shift;
         edited();
         app_message(key == 26 ? "Transpose +12 st" : "Transpose -12 st");
         break;
     }
-    case 27:
-        if (t->length * 2 > MK_STEPS) break;
+    case 27: {                                          /* the copy is made now; the length waits for the pass */
+        int n = shown_length();
+        if (n * 2 > MK_STEPS) {
+            app_message("Too long to double");
+            break;
+        }
         app_snapshot();
-        memcpy(&t->step[t->length], &t->step[0], t->length * sizeof t->step[0]);
-        t->length = (uint8_t)(t->length * 2);
-        edited();
-        app_message("Track Doubled");
+        uint32_t state = app_lock();
+        memcpy(&t->step[n], &t->step[0], (size_t)n * sizeof t->step[0]);
+        app_unlock(state);
+        set_length(n * 2, 0);
+        char title[16], value[16];
+        put(put_number(put(title, "T"), app.track + 1), " Doubled");
+        length_text(value, n * 2, shown_division());
+        app_overlay(title, value, mk_engine_playing());
         break;
+    }
     case 28: ui_quantize(100); break;
     case 29: app_reload(); break;
     case KEY_CLEAR:
@@ -335,27 +472,14 @@ static void key_down(int key, uint8_t velocity, uint32_t buttons, uint32_t now) 
         return;
     case LAYER_TRACKS:
         combo_used = 1;
-        if (key < MK_TRACKS) {
-            app.track = (uint8_t)key;
-            if (app.recording) record_stop();
-        } else if (number < MK_TRACKS) {
-            mk_track *t = &mk_engine_pattern()->track[number];
-            t->muted = !t->muted;
-            mk_engine_mute_changed(number);
-            app.dirty = 1;
-        } else if (number < 2 * MK_TRACKS) {
-            app.solo |= (uint8_t)(1 << (number - MK_TRACKS));
-            key_role[key] = KEY_SOLO;
-            mk_engine_solo(app.solo);
-        }
+        if (key < MK_TRACKS) select_track(key);
+        else if (numbered) mute_or_solo(key, number);
         return;
-    case LAYER_LENGTH:
+    case LAYER_LENGTH:                                  /* numbered key n: n bars */
         combo_used = 1;
-        if (key < MK_BANKS) {
-            app.length_page = (uint8_t)key;
-        } else if (numbered) {
-            track()->length = (uint8_t)(app.length_page * 16 + number + 1);
-            edited();
+        if (numbered) {
+            int per_bar = steps_per_bar(shown_division());
+            set_length((number + 1) * (per_bar ? per_bar : 16), 1);
         }
         return;
     case LAYER_SAVE:
@@ -375,6 +499,13 @@ static void key_down(int key, uint8_t velocity, uint32_t buttons, uint32_t now) 
             app.settings.arp.octaves = (uint8_t)(key + 1);
         } else if (numbered && number < MK_ARP_MODES) {
             app.settings.arp.mode = (uint8_t)number;
+        } else if (key >= 20 && key <= 22) {            /* the Time Div keys: the arp's rate, as for a track */
+            int division = app.settings.arp.division < MK_DIV_COUNT ? app.settings.arp.division : MK_DIV_16;
+            int group = division / 3 + (key == 20 ? -1 : key == 21 ? 1 : 0), variant = division % 3;
+            if (key == 22) variant = variant == 2 ? 1 : 2;
+            if (group < 0 || group > 4) return;
+            app.settings.arp.division = (uint8_t)(group * 3 + variant);
+            app_overlay("Arp Rate", mk_div_name[app.settings.arp.division], 0);
         }
         app.settings_dirty = 1;
         return;
@@ -395,8 +526,11 @@ static void key_down(int key, uint8_t velocity, uint32_t buttons, uint32_t now) 
     if (buttons & KS_BTN_SEQ) {                         /* Seq + key on the step page: not a tap of Seq */
         combo_used = 1;
         if (key < MK_TRACKS) {                          /* Seq + bank key selects the track here too */
-            app.track = (uint8_t)key;
-            if (app.recording) record_stop();
+            select_track(key);
+            return;
+        }
+        if (numbered && number < 2 * MK_TRACKS) {       /* and numbered 1-8 mute and solo, as on Home */
+            mute_or_solo(key, number);
             return;
         }
     }
@@ -423,7 +557,7 @@ static void key_down(int key, uint8_t velocity, uint32_t buttons, uint32_t now) 
     key_count[key] = (uint8_t)n;
     key_sent[key] = 0;
     key_velocity[key] = velocity;
-    if (use == PAGE_KEY_PLAYS && app.settings.arp_on && !app.recording) {
+    if (use == PAGE_KEY_PLAYS && app.settings.arp_on && app.recording != REC_STEP) {     /* a take records what it plays */
         key_role[key] = KEY_ARP;
         for (int i = 0; i < n; i++) {
             in_arp[notes[i]]++;
@@ -505,9 +639,7 @@ static void turned(int by, uint32_t buttons) {
         app.settings.keys_on_track = 0;
         app.settings_dirty = 1;
     } else if (app.layer == LAYER_LENGTH) {
-        int length = t->length + by;
-        t->length = (uint8_t)(length < 1 ? 1 : length > MK_STEPS ? MK_STEPS : length);
-        edited();
+        set_length(shown_length() + by, 1);
     } else if (app.layer == LAYER_TRACKS) {
         pages_open(PAGE_STEPS, buttons);
     } else if (app.layer == LAYER_CHORD) {
@@ -538,8 +670,7 @@ static void pressed_button(uint32_t button, uint32_t buttons, uint32_t now) {
         if (app.recording == REC_STEP) {                /* Record then Play: a bar to get ready, then live */
             record_stop();
             app_count_in();
-            record_start();
-            app.recording = REC_LIVE;
+            record_live_start();
         } else if (!mk_engine_playing() && !app_counting()) {  /* while playing, Play changes nothing */
             app_start();
         }
@@ -553,7 +684,7 @@ static void pressed_button(uint32_t button, uint32_t buttons, uint32_t now) {
         }
         if (others) break;
         app_stop();
-        if (app.recording == REC_LIVE) record_stop();
+        if (app.recording == REC_LIVE) record_live_stop();
         break;
     case KS_BTN_SEQ:
         if (shift && !(buttons & KS_BTN_STOP)) {        /* Save Pattern */
@@ -570,6 +701,8 @@ static void pressed_button(uint32_t button, uint32_t buttons, uint32_t now) {
             app.settings.overdub = !app.settings.overdub;
             app.settings_dirty = 1;
             app_message(app.settings.overdub ? "Overdub On" : "Overdub Off");
+        } else if (app.recording == REC_LIVE) {
+            record_live_press();
         } else if (app.recording) {
             record_stop();
         } else {
@@ -617,6 +750,7 @@ static void pressed_button(uint32_t button, uint32_t buttons, uint32_t now) {
     case KS_BTN_BACK:
         if (app.layer == LAYER_SAVE) app.layer = LAYER_HOME;
         else if (pages_active()) pages_back();
+        else if (app.recording == REC_LIVE) record_live_press();
         else if (app.recording) record_stop();
         break;
     case KS_BTN_ENCODER:
@@ -723,12 +857,26 @@ void ui_poll(void) {
     uint8_t layer = layer_for(buttons);
     if (layer != app.layer) {
         if (app.layer == LAYER_CHANNEL) app.channel_target = -1;
-        if (layer == LAYER_LENGTH) app.length_page = (uint8_t)((track()->length - 1) / 16);
         app.layer = layer;
         app.redraw = 1;
     }
 
-    if (app.recording == REC_LIVE && !app_counting() && !mk_engine_playing()) record_stop();   /* stopped from outside */
+    static int last_channel = -1;                       /* the keys went somewhere else: latched notes end */
+    int channel = app_keys_channel();
+    if (last_channel >= 0 && channel != last_channel) {
+        release_latched();                              /* Hold without the arp */
+        if (app.latch) {                                /* the arp's latched notes go; keys still down stay */
+            mk_arp_hold(0);
+            mk_arp_hold(1);
+        }
+    }
+    last_channel = channel;
+    to_seq_poll();
+    uint8_t arp_played, arp_velocity;
+    while (app_take_arp_note(&arp_played, &arp_velocity))
+        if (app.recording == REC_LIVE) record_live_note(&arp_played, 1, arp_velocity);
+    if (app.recording == REC_LIVE && !app_counting() && !mk_engine_playing()) record_live_stop();   /* stopped from outside */
+    record_live_poll();
 
     int by = ks_encoder();
     if (by) turned(by, buttons);

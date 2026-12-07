@@ -27,12 +27,14 @@ typedef struct {
     uint8_t latch;              /* Hold: the arp's notes, or the played ones, stay after release */
     uint8_t solo;               /* tracks soloed right now, one bit each */
     int8_t channel_target;      /* channel layer: a track picked with a bank key, or -1 */
-    uint8_t length_page;        /* length layer: 0-3, sixteen steps each */
     uint8_t save_slot;          /* save page: where to */
     int8_t octave;
     uint8_t redraw;
-    const char *message;        /* shown in the big line until message_until */
+    const char *message;        /* an overlay's value, shown instead of the overview until message_until */
     uint32_t message_until;
+    char overlay_title[16];     /* its title line, or empty */
+    char overlay_value[20];
+    uint8_t overlay_queued;     /* the change waits for the end of a pass: NEXT LOOP */
     uint32_t mutate_at;         /* when Mutate went down, while it is held and a variation is to come; else 0 */
     mk_chain chain;             /* the chain of bank chain_bank, the bank in use */
     uint8_t chain_bank;
@@ -50,7 +52,10 @@ void app_send(const uint8_t *bytes, int n);     /* a whole MIDI message, to DIN 
 uint8_t app_keys_channel(void);                 /* where the keys go right now */
 int app_scale(int *root);                       /* the scale in force (a MK_SCALE_ or MK_SCALE_USER(notes)) and its root */
 uint32_t app_random(void);
-void app_message(const char *text);
+int app_take_arp_note(uint8_t *note, uint8_t *velocity);
+uint32_t app_arp_until(uint32_t tick);          /* Arp To Seq: set the tick the arp stops at (UINT32_MAX clears, 0 reads) */   /* a note the arp played during a take, 1 if one was waiting */
+void app_message(const char *text);             /* an overlay of just this text, for 1.2 s */
+void app_overlay(const char *title, const char *value, int queued);     /* again within 1.2 s: it stays */
 void app_select_slot(int slot);                 /* by hand: load it, hand it to the engine, chain off */
 void app_start(void);                           /* Play: from the top, on the chain's first pattern if it is on */
 void app_stop(void);
@@ -60,6 +65,8 @@ void app_chain_save(void);
 void app_save(int slot);
 void app_reload(void);
 void app_snapshot(void);                        /* remember the selected track for Undo */
+enum { UNDO_LENGTH, UNDO_DIVISION, UNDO_SHIFT, UNDO_GATE, UNDO_SPICE };
+void app_snapshot_for(int kind);                /* the same, once per run of one adjustment (UNDO_) */
 void app_undo(void);
 void app_mutate_begin(void);                    /* Mutate went down: the helix until it is let go, then the variation */
 void app_mutate(int amount);                    /* the selected track: a new variation of what it was, 1 to 100; 0 keeps the one playing as the track */
@@ -86,10 +93,24 @@ void cv_poll(uint32_t now);
 void controls_poll(uint32_t now);               /* the strips, aftertouch and the pedal */
 const char *controls_text(void);                /* "Gate 45 %" while Shift + a strip is in use, or NULL */
 
+/* record.c: live recording, a take at a time; see there */
+enum { TAKE_NONE, TAKE_ARMED, TAKE_ON, TAKE_FINISHING };
+void record_live_start(void);                   /* Record while playing (or counting in): arm the selected track */
+void record_live_press(void);                   /* Record again: end the take, on a bar if it is free length */
+int record_live_note(const uint8_t *notes, int n, uint8_t velocity);    /* 1 if the take used them */
+void record_live_track_changed(void);           /* after app.track changed */
+void record_live_stop(void);                    /* the transport stopped */
+void record_live_poll(void);
+int record_phase(void);                         /* TAKE_ of the take the keys go to */
+int record_track(void);
+int record_closing(void);                       /* a track whose take ends at the next bar, or -1 */
+int record_free_steps(int track);               /* steps of a free take so far; 0 if none */
+
 /* ui.c */
 void ui_poll(void);
 void ui_chord_changed(int voicing_too);          /* after a change to app.settings.chord, and once at start-up */
 void ui_quantize(int percent);                  /* the selected track: 100, or 50 for half way */
+void ui_combo_used(void);                       /* a held button was used with something: its tap does nothing */
 
 /* pages.c: the pages that stay open until Back. While the buttons that opened one are still
  * held it has every control; after that a held layer takes over while it is held. */
@@ -118,6 +139,7 @@ void lights_update(uint32_t buttons);
 #define MID 7
 #define LOW 22
 extern const ks_font *const small_font, *const large_font;
+extern const ks_font tiny_font;                 /* tinyfont.c: 3 x 5 capitals and digits */
 char *put(char *at, const char *text);          /* no printf: text is built with these */
 char *put_number(char *at, int value);
 char *note_name(char *at, int note);
@@ -125,5 +147,6 @@ int text(const ks_font *font, int x, int y, const char *s);        /* returns th
 void right(const ks_font *font, int y, const char *s);
 int boxed(const ks_font *font, int x, int y, const char *s);       /* dark on a filled box */
 void cells(int used, int cursor);               /* sixteen cells along the bottom, one bit each */
+char *length_text(char *at, int length, int division);     /* "2 bars", "1 bar", or "24 st" */
 
 #endif

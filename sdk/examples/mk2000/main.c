@@ -88,11 +88,22 @@ int app_scale(int *root) {
     return scale < MK_SCALE_COUNT ? scale : MK_SCALE_OFF;       /* MK_PATTERN_SCALE_OFF too */
 }
 
-void app_message(const char *text) {
-    app.message = text;
+static void copy_text(char *to, const char *from, int room) {
+    int i = 0;
+    for (; from && from[i] && i < room - 1; i++) to[i] = from[i];
+    to[i] = 0;
+}
+
+void app_overlay(const char *title, const char *value, int queued) {
+    copy_text(app.overlay_title, title, (int)sizeof app.overlay_title);
+    copy_text(app.overlay_value, value, (int)sizeof app.overlay_value);
+    app.overlay_queued = (uint8_t)(queued != 0);
+    app.message = app.overlay_value;
     app.message_until = ks_millis() + 1200;
     app.redraw = 1;
 }
+
+void app_message(const char *text) { app_overlay(0, text, 0); }
 
 uint32_t app_beat_phase(void) { return ticks % MK_PPQN; }
 
@@ -152,8 +163,34 @@ uint32_t app_random(void) { return engine_random(); }
 /* The arp plays where the keys were pointing when each note started. */
 static uint8_t arp_channel[128];
 
+/* What the arp plays while a take is recording goes into it: from the interrupt to the main loop
+ * through this queue, since recording takes the engine's lock and Undo's copy. */
+static volatile uint8_t arp_taken[16][2], arp_head, arp_tail;
+
+int app_take_arp_note(uint8_t *note, uint8_t *velocity) {
+    if (arp_tail == arp_head) return 0;
+    *note = arp_taken[arp_tail % 16][0];
+    *velocity = arp_taken[arp_tail % 16][1];
+    arp_tail++;
+    return 1;
+}
+
+static volatile uint32_t arp_until;                     /* Arp To Seq: no new arp notes from this tick; 0 = none */
+
+uint32_t app_arp_until(uint32_t tick) {
+    if (tick == UINT32_MAX) arp_until = 0;
+    else if (tick) arp_until = tick;
+    return arp_until;
+}
+
 static void arp_note(uint8_t note, uint8_t velocity) {
+    if (velocity && arp_until && mk_engine_ticks() >= arp_until) return;   /* the track plays them now */
     if (velocity) arp_channel[note] = app_keys_channel();
+    if (velocity && app.recording == REC_LIVE && (uint8_t)(arp_head - arp_tail) < 16) {
+        arp_taken[arp_head % 16][0] = note;
+        arp_taken[arp_head % 16][1] = velocity;
+        arp_head++;
+    }
     app_note(arp_channel[note], note, velocity);
 }
 
@@ -594,11 +631,26 @@ void app_reload(void) {
     app_message("Pattern Reloaded");
 }
 
+static uint8_t group_kind = 0xFF, group_track;
+static uint32_t group_at;
+
 void app_snapshot(void) {
     uint32_t state = app_lock();
     memcpy(&undo, &mk_engine_pattern()->track[app.track], sizeof undo);
     undo_track = app.track;
     app_unlock(state);
+    group_kind = 0xFF;
+}
+
+/* A run of the same adjustment on the same track - turns, strip moves, repeated key presses less
+ * than 1.5 s apart - is one step of Undo: the copy is taken at its first move only. */
+void app_snapshot_for(int kind) {
+    uint32_t now = ks_millis();
+    int same = kind == group_kind && app.track == group_track && now - group_at < 1500;
+    if (!same) app_snapshot();
+    group_kind = (uint8_t)kind;
+    group_track = app.track;
+    group_at = now;
 }
 
 void app_undo(void) {
@@ -610,7 +662,10 @@ void app_undo(void) {
     memcpy(track, &undo, sizeof undo);
     memcpy(&undo, &swap, sizeof swap);
     app_unlock(state);
+    mk_engine_cancel_queued(undo_track);                /* a length or division waiting goes too */
+    mk_engine_set_length(undo_track, track->length);
     mk_engine_edited(undo_track);
+    group_kind = 0xFF;
     app.dirty = 1;
     app_message("Undo");
 }
