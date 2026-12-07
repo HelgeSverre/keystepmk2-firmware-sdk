@@ -35,7 +35,7 @@ switching anything.
 ## How it is organised
 
 - A **pattern** has four **tracks**, a tempo and a scale choice.
-- A **track** has a MIDI channel, a length of 1 to 64 steps, a time division, swing, gate length
+- A **track** has a MIDI channel, a length of 1 to 128 steps (8 bars of 1/16), a time division, swing, gate length
   and direction of its own. Tracks of different lengths and speeds run side by side.
 - A **step** holds up to eight notes, with velocity, gate, probability, ratchet, a condition, a
   tie and a timing offset.
@@ -57,21 +57,29 @@ arp running in time, or play chords into the arp.
 
 ### The home screen
 
-```oled
-Tempo: 120.0     D Min     1/16
-Bank: 1 | Preset: 3*
-[T1] T2  --  T4          KBD T1
-```
+![The home screen: four tracks](previews/overview@4x.png)
 
-- Top: the tempo (`Ext Tempo` while it follows an outside clock), the scale in force if there is
-  one, and the selected track's time division.
-- Middle: the pattern in use. A `*` means it has edits that are not saved; `...` means it is the
-  pattern waiting to take over. Messages such as `Pattern Saved` show here for a moment.
-- Bottom: the four tracks. The selected one is boxed, an empty one is `--`, a muted or soloed-out
-  one is struck through. With Seq switched off no track plays, muted or not, and this line reads
-  `Seq off` instead: tap Seq to switch the tracks back on. At the right is where the keys go:
-  `KBD T1` (the selected track's channel), `KBD 9` (home channel 9), or `REC T1` while recording.
-- While it plays, a bar along the bottom shows where the selected track is.
+The home screen shows all four tracks at once.
+
+- Top line: the tempo (`Ext 121.3` while it follows an outside clock, `Ext --` before the clock
+  arrives), the pattern as bank-number (`1-3`; `*` for edits not saved, `>1-4` for a pattern
+  waiting to take over), the scale in force when there is room (`D Min`, `D Usr`), `Seq off` when the tracks are switched off, where the keys go (`Kbd T2`:
+  the selected track's channel; `Kbd 10`: home channel 10), and a triangle while playing or a
+  square while stopped.
+- One lane per track. On the left its number, boxed when it is the selected track, and `K` beside
+  it when the keys play it. Then its steps, a cell per step (a pixel per step on long tracks),
+  with a tick at each bar and a line where it is playing. A muted track's steps are hollow.
+- On the right: `R` while it records (blinking on the beat while armed, quickly while finishing),
+  `M` muted, `S` soloed; then its length, `1B` for whole bars or the number of steps, `>2B` when a
+  new length waits for the end of its loop, `-` for an empty track.
+
+**Overlays.** A change you make with a control (time division, length, Double, arp rate and gate,
+Spice, octave, messages such as `Pattern Saved`) shows large over the home screen for about a
+second and goes away by itself; turning or pressing again keeps it up. Nothing is waiting on it:
+keys, transport and other controls carry on underneath. A change that waits for the end of the
+track's loop says `NEXT LOOP` in a box under the value.
+
+![An overlay for a change that waits](previews/overlay@4x.png)
 
 Holding a button that has a layer (Seq, Shift, Shift + Stop, Shift + Tempo, Arp, Chord) shows its
 own screen until you let go.
@@ -94,18 +102,26 @@ to save. Settings and chains are saved by themselves.
 
 | To | Do |
 |---|---|
-| Select a track | Seq + bank key 1–4 |
-| Mute or unmute track 1–4 | Seq + numbered key 1–4 |
+| Select a track | Seq + bank key 1–4. The keys go to it (Track mode) even if they were on Home |
+| Mute or unmute track 1–4 | Seq + numbered key 1–4, at once, on Home and on the step page |
 | Solo track 1–4 while held | Seq + numbered key 5–8 |
 | Open the track's settings | Seq + encoder click |
 | Open the track's step page | Seq + encoder turn |
-| Set the length | Shift + Tempo, then turn, or press a numbered key (a bank key first picks the page of 16) |
+| Set the length | Shift + Tempo, then a numbered key 1–8 for that many bars, or turn for a step at a time |
 | Change the time division | Shift + the Time Div edit keys: slower, faster, triplet on or off |
 | Move every step one place earlier or later | Shift + Nudge − or Nudge + |
 | Move the track an octave | Shift + Octave − or Octave + (up to four octaves either way) |
-| Repeat the track after itself | Shift + Double (tracks of up to 32 steps) |
+| Repeat the track after itself | Shift + Double (tracks of up to 64 steps; `Too long to double` past that) |
 | Empty the track, keeping its length | Shift + Clear |
-| Take back the last edit | Shift + Undo; press again to redo |
+| Take back the last edit | Shift + Undo; press again to redo. A run of the same adjustment (Octave, Gate, Spice) within a second and a half is one step |
+
+**Changes while playing wait for the loop.** While the clock runs, a new length or time division
+starts when the track next reaches the end of its loop, so it never jumps mid-phrase. Until then
+the overlay and the track's lane show it as waiting (`NEXT LOOP`, `>2B`). Stopped, they apply at
+once. Mutes, solos and Stop always act at once. A shorter length keeps the steps after it: make
+the track long again and they come back.
+
+![Shift + Tempo: a length waiting for the loop](previews/length-layer@4x.png)
 
 **Track settings** (Seq + encoder click): Channel, Length, Time Div, Swing (50–75 %), Gate
 (10–90 %), Direction (Forward, Reverse, Pendulum, Random), Follows transpose, Shift (−48 to +48
@@ -133,16 +149,36 @@ While Record is on, the keys always play the selected track.
 | Start with | You get |
 |---|---|
 | Record while stopped | **Step recording**: a note or chord per step, Hold for a rest, keys + Hold for a tie. Back or Record ends it |
-| Record while playing | **Live recording** into the selected track: each note goes to the nearest step and sounds as you play it. Record, Stop or Back ends it |
-| Record, then Play | A bar of **count-in** on the display and the lights, then live recording |
+| Record while playing | **Live recording** into the selected track, as a looper: the take starts at the next bar |
+| Record, then Play | A bar of **count-in** on the display and the lights, then a take from the first beat |
 
+Live recording works like a looper, without stopping the music:
+
+1. Select an empty track and press **Record** while playing. The track is **armed**: the Record
+   light and its lane's `R` blink on the beat until the next bar, where the take begins (`R`
+   steady). A note played up to half a step before the bar counts as the first step.
+2. Play. Each note lands on the grid of the track's time division and sounds as you play it.
+3. Press **Record** again. The take **finishes** at the next bar (`R` blinks quickly), or at the
+   bar just gone if you are less than half a beat late. The track's length becomes the whole bars
+   you played and it loops straight away.
+
+- A take with no notes in it changes nothing and says `Nothing recorded`.
+- A free take ends by itself at 128 steps.
+- **Fixed length:** a track that already has notes, or whose length you set with Shift + Tempo,
+  keeps its length. The take still starts on the bar; Record ends it at once.
 - Recording **replaces** the track unless Overdub is on (Shift + Record). The track is only
-  cleared when you play the first note, so a stray press of Record costs nothing.
-- While you record, the arp and Transpose Hold are out of the way: the keys play and record
-  directly, on the selected track's channel.
+  cleared when you play the first note, so a stray press of Record costs nothing, and Undo brings
+  back what was there.
+- **Changing track during a take** (Seq + bank key): the take on the old track finishes at the
+  next bar and the new track's take starts at that bar. Your notes go to the new track from the
+  moment you select it.
+- **Stop** ends a take at once; a take with notes keeps them, rounded up to a whole bar.
+- Record on Home sends the keys back to the selected track for the take.
+- With the arp on, a take records what the arp plays, on the arp's rate, gate and swing. With chord
+  mode on, it records the chord. It never records what the tracks themselves play.
+- Transpose Hold is out of the way while you record.
 - Step recording with Overdub on, over a track that has notes, writes over its steps from step 1
   and keeps its length; turn the encoder to move to another step.
-- An empty track recorded live takes the length of track 1, or 16 steps.
 - **Rec Quantize** (global settings, on by default): on, a live note lands on the grid; off, it
   keeps the moment you played it.
 - **Quant** (Shift + Quant) puts every step of the track on the grid. Track settings has Quantize
@@ -161,22 +197,23 @@ C4 E4 G4
 [#][ ][#][#]| .  .  # .  .  .  .
 ```
 
-- **Turn** to move along the steps. You can go on past the end of the track, up to step 64.
+- **Turn** to move along the steps. You can go on past the end of the track, up to step 128.
 - **Press a key** to put its note on the step. Hold several keys for a chord. You hear it on the
   track's channel, and the page stays on the step so you can try another.
 - **Hold** (or Shift + Clear) makes the step a rest. Shift + Undo brings back the track as it was
   when you opened the page.
 - **Click** opens the step's fields; **Back** returns.
-- With **Seq held**: a numbered key jumps to that step of the 16 shown, the encoder moves 16
-  steps at a time, and a bank key selects the track.
+- With **Seq held**: numbered keys 1–8 mute and solo as on Home, numbered keys 9–16 jump to page
+  1–8 of 16 steps (the same place in the page), the encoder moves 16 steps at a time, and a bank
+  key selects the track.
 - On this page the keys enter single notes, fitted to the scale; chord mode and the arp do not
   apply.
 
 **Steps past the end.** A track plays steps 1 to its length. The steps after that keep whatever
 you put there and are silent until the length reaches them. They are drawn as dots, or a small
 block when they hold a note, with a bar after the last step that plays. Entering a note there
-never changes the length: Shift + Tempo does that. This lets you prepare the second half of a
-phrase and bring it in by lengthening the track.
+makes the track long enough to play it, to the end of that step's bar; while playing, the new
+length waits for the end of the loop like any other.
 
 **A step's fields:**
 
@@ -213,7 +250,7 @@ variation. Saving keeps the variation as the pattern.
 | To | Do |
 |---|---|
 | Choose a bank | Shift + bank key. This switches to the pattern with the same number in that bank |
-| Choose a pattern | Shift + numbered key. While playing it takes over when track 1 next wraps, or at once with Pattern change set to At once; stopped, at once. Stop also lets a waiting pattern take over |
+| Choose a pattern | Shift + numbered key. While playing it takes over at the next bar, or at once with Pattern change set to At once; stopped, at once. Stop also lets a waiting pattern take over |
 | Save | Shift + Seq, then click. A bank key or numbered key, or turning, picks another slot first; Back cancels |
 | Reload the saved pattern | Shift + Reload |
 | Chain patterns | Shift + Play |
@@ -224,8 +261,12 @@ says `Replaces a pattern` or `Empty slot`; `Memory Full` means there is no room 
 **Chains.** Each bank has its own chain. On the chain page, numbered keys add patterns of the
 current bank (up to 32), Hold removes the last, Shift + Clear empties it, turning right switches
 the chain on and left off, and a click or Back closes the page. With a chain on, Play starts on
-its first pattern and each hands over to the next when track 1 wraps, round and round. Picking a
-pattern by hand switches the chain off.
+its first pattern and each hands over to the next at the end of its phrase, round and round.
+*Chain phrase* in global settings sets the phrase: Auto (the longest track, rounded up to a bar)
+or 1, 2, 4, 8 or 16 bars. Picking a pattern by hand switches the chain off.
+
+**Play** while playing does nothing: it never restarts the music. Bars are counted from Play, for
+every track alike, so patterns, takes and queued changes all meet on the same bar lines.
 
 **Tempo.** Hold Tempo and turn, 1 BPM a click, from 30 to 240 BPM, or tap Tempo two to four times
 (a pause of more than 2 s starts the count again). Each pattern stores its tempo; *Tempo on
@@ -239,12 +280,26 @@ stopped, always, or never.
 | Switch it on or off | Tap Arp |
 | Choose the mode | Arp + numbered key 1–6: Up, Down, UpDown, Random, Order, Poly |
 | Choose 1–4 octaves | Arp + bank key |
+| Choose its rate | Arp + the Time Div edit keys: slower, faster, triplet |
+| Set its gate | Arp + Bend strip (nothing is bent while Arp is held) |
 | Latch | Hold. New keys replace the latched ones |
 | Open its settings | Arp + encoder click |
-| Keep what it plays as a track | Shift + Arp (To Seq), with keys in the arp. The selected track becomes the arp's pattern, one step a note; Undo takes it back |
+| Keep what it plays as a track | Shift + Arp (To Seq), with keys in the arp |
 
-The arp plays on the channel the keys go to and stays in step with the tracks. It starts as Up,
-one octave, 1/16.
+The arp plays on the channel the keys go to and stays in step with the tracks. Selecting another
+track, or flipping between Track and Home, moves it to the new channel and lets go of latched
+notes. Switching the arp off never stops the tracks or the clock, and switching Seq off never
+stops the arp. It starts as Up, one octave, 1/16.
+
+**Arp To Seq** (Shift + Arp) turns what the arp is playing into the selected track: its notes, in
+order, one step each, with the arp's rate, gate and swing; the track keeps its channel.
+
+- On an empty track while playing, the track takes over at the next bar: from then the arp is
+  off, latched notes are let go, and the track plays the pattern with no note sounding twice.
+- Stopped, the track is filled and the arp goes off; the clock does not start.
+- On a track that has notes, it asks first (`T1 has notes`, `Again: replace`): Shift + Arp again
+  within 3 s replaces it, with the pattern as it was at the first press.
+- Seq is left as it is. Undo takes the track back.
 
 **Arp settings:** Arp Length (1–64 steps, 16 to begin with: the pattern starts again after that
 many), Arp Retrigger (On; Off lets it run on), Mode, Octaves, Time Division, Gate (10–90 %),
@@ -357,7 +412,8 @@ Click the encoder with nothing held.
 | Setting | Values (default) |
 |---|---|
 | Brightness | 1–10, of the button lights (10) |
-| Pattern change | At the wrap, At once (At the wrap) |
+| Pattern change | Next bar, At once (Next bar) |
+| Chain phrase | Auto, 1, 2, 4, 8, 16 bars (Auto: the longest track, rounded up to a bar) |
 | Tempo on change | When stopped, Always, Never (When stopped) |
 | Overdub | Off, On (Off) |
 | Rec Quantize | Off, On (On) |
@@ -377,16 +433,19 @@ Settings are saved two seconds after the last change, once the clock is stopped.
 
 | Gesture | Does |
 |---|---|
-| Play, Stop | Start from the top, stop |
+| Play, Stop | Start from the top (Play while playing does nothing), stop |
 | Seq tap | Tracks on or off |
 | Seq + bank key | Select track |
-| Seq + numbered key 1–4 | Mute track |
+| Seq + numbered key 1–4 | Mute track (also on the step page) |
 | Seq + numbered key 5–8 | Solo track while held |
 | Seq + encoder turn | Step page |
+| Seq + numbered key 9–16, on the step page | Page 1–8 of the steps |
 | Seq + encoder click | Track settings |
 | Arp tap | Arp on or off |
 | Arp + numbered key 1–6 | Arp mode |
 | Arp + bank key | Arp octaves |
+| Arp + Time Div edit keys | Arp rate |
+| Arp + Bend strip | Arp gate |
 | Arp + encoder click | Arp settings |
 | Chord tap | Chord mode on or off |
 | Chord + keys | Learn the user chord |
@@ -405,13 +464,13 @@ Settings are saved two seconds after the last change, once the clock is stopped.
 | Shift + numbered key | Pattern |
 | Shift + Seq | Save |
 | Shift + Play | Chain page |
-| Shift + Tempo | Track length |
+| Shift + Tempo, numbered key / turn | Track length in bars / steps |
 | Shift + edit key | Time division, Nudge, Octave, Double, Quant, Reload, Clear, Undo |
 | Shift + Record | Overdub on or off |
 | Shift + Hold | Transpose Hold |
 | Tempo + turn, Tempo taps | Tempo |
 | Oct −, Oct + | Keys an octave down or up |
-| Record | Step recording (stopped) or live recording (playing) |
+| Record | Step recording (stopped); while playing: arm a take for the next bar, again to finish it on a bar |
 | Record, then Play | Count-in, then live recording |
 | Hold | Latch; a rest in step recording and on the step page; the last pattern off the chain page |
 | Encoder click | Global settings |
@@ -426,7 +485,7 @@ Settings are saved two seconds after the last change, once the clock is stopped.
 | Mutate | On while the selected track is a variation |
 | Play | Blinks on the beat while running |
 | Stop | Dim while stopped |
-| Record | Red while recording, blinking during the count-in, dim when Overdub is on |
+| Record | Red while recording; blinking on the beat during the count-in and while a take is armed, quickly while it finishes; dim when Overdub is on |
 | Hold | On when latched, blinking in Transpose Hold |
 | Shift, Tempo | On while held |
 | Oct − / + | Brighter per octave |

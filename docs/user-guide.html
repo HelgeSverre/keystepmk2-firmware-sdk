@@ -72,6 +72,7 @@ kbd.bk { border-color: var(--t2); } kbd.nk { border-color: var(--blue); } kbd.ek
 .cells i.end::before { content: ""; position: absolute; right: -6px; top: -3px; bottom: -3px; width: 1.5px; background: var(--oled-ink); }
 .shot { display: flex; flex-direction: column; gap: 6px; }
 .shot .oled { max-width: 420px; }
+img.native { width: 100%; max-width: 512px; height: auto; image-rendering: pixelated; background: var(--oled); border-radius: 6px; padding: 8px; box-sizing: content-box; }
 
 /* gesture rows */
 .gl { display: flex; flex-direction: column; }
@@ -133,14 +134,16 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
   <div class="head"><h2>Three switches and a clock</h2><p>They are independent: stop the tracks and keep the arp running, or play chords into the arp.</p></div>
   <div class="cols">
     <div class="gl">
-      <div class="g"><div class="c"><kbd>Play</kbd> <kbd>Stop</kbd></div><div class="d">The clock. Play starts from the top.</div></div>
+      <div class="g"><div class="c"><kbd>Play</kbd> <kbd>Stop</kbd></div><div class="d">The clock. Play starts from the top; pressed while playing it does nothing. Bars count from Play, the same for every track.</div></div>
       <div class="g"><div class="c"><kbd class="on">Seq</kbd> tap</div><div class="d">Tracks on or off. Its colour is the selected track.</div></div>
       <div class="g"><div class="c"><kbd>Arp</kbd> tap</div><div class="d">The keys go through the arpeggiator.</div></div>
       <div class="g"><div class="c"><kbd>Chord</kbd> tap</div><div class="d">Each key plays a chord.</div></div>
     </div>
     <div class="shot">
-      <div class="oled"><div class="r"><span>Tempo: 120.0</span><span>D Min</span><span>1/16</span></div><div class="r big">Bank: 1 | Preset: 3*</div><div class="r"><span><b class="hl">T1</b> T2 -- <s>T4</s></span><span>KBD T1</span></div></div>
-      <p class="small"><b>Home screen.</b> Tempo, the scale in force, the track's time division. The pattern, with <b>*</b> when it has unsaved edits. The tracks: selected in a box, empty as <b>--</b>, muted or soloed-out struck through. With Seq switched off no track plays and the line reads <b>Seq off</b>: tap Seq to bring them back. <b>KBD T1</b>: the keys play the selected track; <b>KBD 9</b>: they play home channel 9; <b>REC T1</b>: recording. A pattern waiting to take over shows <b>...</b> after it.</p>
+      <img class="native" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAAAAAD/SS/5AAABK0lEQVR4nN1X4RqDIAjk/V/61qbiQUpmfdk3fix2EdwONCcikM0A6Cc7+bZ6oO+h+eBSZUtMyRNowlGfrrfJG6z/jYNnr7CYVPXaIjCvQA5PyhIBvcBiYwSGrfQ050WTAAiDF4cJAIyMESC5uaOlVspaW2Hr3qFAn4BmJgWcdw+BPAG+BW6qVeNfbJG6uwzPEmgMIYz0b7B5Ild/Qp4Omom9tdEO3AuOCchCAlhMgDeZKbs+xm9YCMirFB59pnDqABHITfME2q3cdfio5Sa07pFAfdcXAjSeZac0gNnTwGEGCLRUBVSDZxUQVUBEVswAVPfldieNXqrOQc4fkyI7qhw/200w/VqO8rX5RfEPKBAxfsEMLLbhvxr/S8AdgNF0j4EwOC69fBSWEvgA4h/wLNBQEMQAAAAASUVORK5CYII=" width="128" height="32" alt="The home screen: four track lanes">
+      <p class="small"><b>Home screen</b>, as the unit draws it. Top: tempo (<b>Ext 121.3</b> on an outside clock), the pattern as bank-number with <b>*</b> for unsaved edits and <b>&gt;1-4</b> for one waiting, the scale in force when there is room (<b>D Min</b>), <b>Seq off</b> when the tracks are off, where the keys go (<b>Kbd T2</b>, or <b>Kbd 10</b> for home channel 10), and play or stop. A lane per track: its number (boxed when selected, <b>K</b> when the keys play it), its steps with a tick per bar and a line where it plays, hollow when muted. Right: <b>R</b> recording, <b>M</b> muted, <b>S</b> soloed, and the length: <b>1B</b> in bars, <b>16</b> in steps, <b>&gt;2B</b> waiting for the loop, <b>-</b> empty.</p>
+      <img class="native" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAAAAAD/SS/5AAAA60lEQVR4nOWW2w7EIAhE+f+fnkaRW7UPzSKbVJqGTG+coqCEZtTOZmA52bi6uJNg4A9D1fqZTdGnyB2Hk9KUv4l+5JOsAIIvAdCBjwA6NwRgMKQDwKuQAQ+5DwA3tRwC3FkzAaz4AoBNQivDbcVwsGkT1EQvm+G+8K4LDwxXlTUI7IKoB5Dk18f3ABRXgFoAE8XxJ4Dq+JZ1VwX/AdBKrG0Exxt+sCQAsi2grAjaFscCIa1CvbyZCwDboiNIWaeiT9oZ9A95ABDCrxcCsAwxHwEocwiM4VUGPgUgPfjVJMwHcHKqv+FU5gEcbxdZf1zADueXQAAAAABJRU5ErkJggg==" width="128" height="32" alt="An overlay: T2 Time Div 1/32, next loop">
+      <p class="small"><b>Overlays.</b> A change you make shows large for about a second and goes by itself; turning or pressing again keeps it up. Nothing waits on it. <b>NEXT LOOP</b>: the change starts when the track next comes round.</p>
     </div>
   </div>
 </section>
@@ -169,8 +172,9 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
   <div class="cols">
     <div class="gl">
       <div class="g"><div class="c"><kbd>Record</kbd> while stopped</div><div class="d"><b>Step recording.</b> Back or Record ends it.</div></div>
-      <div class="g"><div class="c"><kbd>Record</kbd> while playing</div><div class="d"><b>Live recording</b> into the selected track. Each note goes to the nearest step. Record, Stop or Back ends it.</div></div>
-      <div class="g"><div class="c"><kbd>Record</kbd> then <kbd>Play</kbd></div><div class="d">A bar of <b>count-in</b>, then live recording.</div></div>
+      <div class="g"><div class="c"><kbd>Record</kbd> while playing</div><div class="d"><b>A looper take</b> of the selected track. It is <b>armed</b> (Record light and the lane's R blink on the beat) and starts at the next bar; a note up to half a step early counts as the first step.</div></div>
+      <div class="g"><div class="c"><kbd>Record</kbd> again</div><div class="d">On an empty track: the take finishes at the next bar (or the bar just gone, if you are less than half a beat late) and loops at once, as long as the bars you played. A track with notes, or a length you set, keeps its length and ends at once.</div></div>
+      <div class="g"><div class="c"><kbd>Record</kbd> then <kbd>Play</kbd></div><div class="d">A bar of <b>count-in</b>, then a take from the first beat.</div></div>
       <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd>Record</kbd></div><div class="d"><b>Overdub</b> on or off. Off, a recording replaces the track, from the first note you play.</div></div>
       <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd class="key ek">Quant</kbd></div><div class="d">Every step of the track onto the grid.</div></div>
     </div>
@@ -178,8 +182,10 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
       <div class="g"><div class="c"><b>Rec Quantize</b></div><div class="d">On: live notes land on the grid. Off: they keep the moment you played them. In global settings.</div></div>
       <div class="g"><div class="c"><b>Rec Autom</b></div><div class="d">On: the strips, aftertouch and pedal are recorded into the steps while you record live.</div></div>
       <div class="g"><div class="c"><b>Clear Autom</b></div><div class="d">In track settings: takes recorded Bend, Mod, Aftertouch or Pedal off the track.</div></div>
-      <div class="g"><div class="c"><b>First live take</b></div><div class="d">An empty track takes the length of track 1, or 16 steps.</div></div>
-      <div class="g"><div class="c"><b>While recording</b></div><div class="d">The arp and Transpose Hold step aside: the keys play and record directly. Step recording with Overdub on writes over the steps from step 1 and keeps the length; turn to move.</div></div>
+      <div class="g"><div class="c"><b>Nothing played</b></div><div class="d">The track stays as it was: <b>Nothing recorded</b>. A take ends by itself at 128 steps.</div></div>
+      <div class="g"><div class="c"><kbd class="on">Seq</kbd> + <kbd class="key bk">bank key</kbd></div><div class="d">During a take: the old track finishes at the next bar, the new one starts there. Your notes go to the new track at once.</div></div>
+      <div class="g"><div class="c"><kbd>Stop</kbd></div><div class="d">Ends a take at once; what you played is kept, to a whole bar. <kbd class="sh">Shift</kbd> + <kbd class="key ek">Undo</kbd> takes a take back.</div></div>
+      <div class="g"><div class="c"><b>What is recorded</b></div><div class="d">What you hear from the keys: with the arp on, the arp's notes on its rate, gate and swing; with chord mode, the chord. Never what the tracks play. Record on Home puts the keys back on the track. Step recording with Overdub on writes over the steps from step 1 and keeps the length.</div></div>
     </div>
   </div>
 </section>
@@ -194,17 +200,17 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
       <p class="small"><b>Past the end.</b> Steps after the track's length are dots, a small block when they hold a note. They are silent until the length reaches them.</p>
     </div>
     <div class="gl">
-      <div class="g"><div class="c"><kbd class="enc">turn</kbd></div><div class="d">Along the steps, on past the end, up to 64.</div></div>
+      <div class="g"><div class="c"><kbd class="enc">turn</kbd></div><div class="d">Along the steps, on past the end, up to 128.</div></div>
       <div class="g"><div class="c"><kbd class="key">keys</kbd></div><div class="d">Put that note on the step. Held together: a chord. You hear it; the page stays on the step. Single notes only: chord mode and the arp do not apply here.</div></div>
       <div class="g"><div class="c"><kbd>Hold</kbd></div><div class="d">The step becomes a rest (so does <kbd class="sh">Shift</kbd> + <kbd class="key ek">Clear</kbd>). <kbd class="sh">Shift</kbd> + <kbd class="key ek">Undo</kbd> brings back the track as it was when the page opened.</div></div>
       <div class="g"><div class="c"><kbd class="enc">click</kbd></div><div class="d">The step's fields: Velocity, Gate (Track or 5–100 %), Probability, Ratchet 1–4, Condition (Always, 1 of 2, 2 of 2, 1 of 3, 1 of 4, First, Not first), Tie, Offset (−50 to +50 % of a step).</div></div>
-      <div class="g"><div class="c"><kbd class="on">Seq</kbd> + <kbd class="key nk">numbered key</kbd></div><div class="d">Go to that step of the 16 shown.</div></div>
+      <div class="g"><div class="c"><kbd class="on">Seq</kbd> + <kbd class="key nk">numbered key</kbd></div><div class="d">1–4 mute, 5–8 solo, as on Home. 9–16: page 1–8 of 16 steps, at the same place.</div></div>
       <div class="g"><div class="c"><kbd class="on">Seq</kbd> + <kbd class="enc">turn</kbd></div><div class="d">Move 16 steps.</div></div>
       <div class="g"><div class="c"><kbd class="on">Seq</kbd> + <kbd class="key bk">bank key</kbd></div><div class="d">Another track.</div></div>
       <div class="g"><div class="c"><kbd>Back</kbd></div><div class="d">Out of the fields, then out of the page.</div></div>
     </div>
   </div>
-  <div class="note">A note entered past the end never changes the length. Set the length with <kbd class="sh">Shift</kbd> + <kbd>Tempo</kbd>: prepare the second half of a phrase out of sight, then lengthen the track to bring it in.</div>
+  <div class="note">A note entered past the end makes the track long enough to play it, to the end of that bar; while playing, the new length waits for the end of the loop. A shorter length keeps the steps after it, so lengthening the track brings them back.</div>
 </section>
 
 <section class="panel">
@@ -213,10 +219,10 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
       <h2>Patterns and chains</h2>
       <div class="gl">
         <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd class="key bk">bank key</kbd></div><div class="d">Bank 1–4: the pattern with the same number in that bank.</div></div>
-        <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd class="key nk">numbered key</kbd></div><div class="d">Pattern 1–16 of the bank. Playing, it takes over when track 1 next wraps (at once with Pattern change At once); stopped, at once. An empty slot is a new pattern with your tempo and channels.</div></div>
+        <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd class="key nk">numbered key</kbd></div><div class="d">Pattern 1–16 of the bank. Playing, it takes over at the next bar (at once with Pattern change At once); stopped, at once. An empty slot is a new pattern with your tempo and channels.</div></div>
         <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd class="on">Seq</kbd></div><div class="d">Save. A bank key, a numbered key or <kbd class="enc">turn</kbd> picks another slot; <kbd class="enc">click</kbd> saves, Back cancels.</div></div>
         <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd class="key ek">Reload</kbd></div><div class="d">The saved pattern back.</div></div>
-        <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd>Play</kbd></div><div class="d"><b>Chain page</b>, one chain per bank. Numbered keys add patterns (up to 32), Hold removes the last, <kbd class="sh">Shift</kbd> + <kbd class="key ek">Clear</kbd> empties it, <kbd class="enc">turn</kbd> right for on, left for off, <kbd class="enc">click</kbd> or Back closes. With the chain on, Play starts on its first pattern; picking a pattern by hand switches it off.</div></div>
+        <div class="g"><div class="c"><kbd class="sh">Shift</kbd> + <kbd>Play</kbd></div><div class="d"><b>Chain page</b>, one chain per bank. Numbered keys add patterns (up to 32), Hold removes the last, <kbd class="sh">Shift</kbd> + <kbd class="key ek">Clear</kbd> empties it, <kbd class="enc">turn</kbd> right for on, left for off, <kbd class="enc">click</kbd> or Back closes. With the chain on, Play starts on its first pattern and each plays for its phrase (Chain phrase: Auto, the longest track to a bar, or 1–16 bars); picking a pattern by hand switches it off.</div></div>
         <div class="g"><div class="c"><kbd>Tempo</kbd> + <kbd class="enc">turn</kbd> or taps</div><div class="d">Tempo, 30–240 BPM, 1 BPM a click, or two to four taps.</div></div>
       </div>
     </div>
@@ -277,7 +283,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
     <div style="display:flex;flex-direction:column;gap:12px">
       <h2>Track settings</h2><p class="small"><kbd class="on">Seq</kbd> + <kbd class="enc">click</kbd>. Turn to move, click to edit, turn to change, click or Back to finish.</p>
       <div class="tw"><table>
-        <tr><td>Channel</td><td>1–16</td></tr><tr><td>Length</td><td>1–64 steps</td></tr>
+        <tr><td>Channel</td><td>1–16</td></tr><tr><td>Length</td><td>1–128 steps</td></tr>
         <tr><td>Time Div</td><td>1/2 to 1/32, dotted and triplet</td></tr><tr><td>Swing</td><td>50–75 %</td></tr>
         <tr><td>Gate</td><td>10–90 %</td></tr><tr><td>Spice</td><td>0–100 %</td></tr><tr><td>Direction</td><td>Forward, Reverse, Pendulum, Random</td></tr>
         <tr><td>Follows transpose</td><td>Moves when another track is transposed</td></tr><tr><td>Shift</td><td>−48 to +48 semitones</td></tr>
@@ -285,9 +291,9 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
       </table></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:12px">
-      <h2>Global settings</h2><p class="small"><kbd class="enc">click</kbd> with nothing held. To begin with: Brightness 10, Pattern change At the wrap, Tempo on change When stopped, Overdub Off, Rec Quantize and Rec Autom On, Keys Track, Home channel 1, Aft Sensitivity Medium, Clock Receive Auto, both thru settings Off. Saved two seconds after a change, once stopped.</p>
+      <h2>Global settings</h2><p class="small"><kbd class="enc">click</kbd> with nothing held. To begin with: Brightness 10, Pattern change Next bar, Chain phrase Auto, Tempo on change When stopped, Overdub Off, Rec Quantize and Rec Autom On, Keys Track, Home channel 1, Aft Sensitivity Medium, Clock Receive Auto, both thru settings Off. Saved two seconds after a change, once stopped.</p>
       <div class="tw"><table>
-        <tr><td>Brightness</td><td>1–10</td></tr><tr><td>Pattern change</td><td>At the wrap, At once</td></tr>
+        <tr><td>Brightness</td><td>1–10</td></tr><tr><td>Pattern change</td><td>Next bar, At once</td></tr><tr><td>Chain phrase</td><td>Auto, 1, 2, 4, 8, 16 bars</td></tr>
         <tr><td>Tempo on change</td><td>When stopped, Always, Never</td></tr><tr><td>Overdub</td><td>Off, On</td></tr>
         <tr><td>Rec Quantize, Rec Autom</td><td>Off, On</td></tr><tr><td>Keys</td><td>Home, Track</td></tr>
         <tr><td>Home channel</td><td>1–16</td></tr><tr><td>Aft Sensitivity</td><td>Off, Low, Medium, High</td></tr>
@@ -317,7 +323,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
   <div class="lights">
     <div class="light"><span class="dots"><i class="dot" style="background:var(--t1)"></i><i class="dot" style="background:var(--t2)"></i><i class="dot" style="background:var(--t3)"></i><i class="dot" style="background:var(--t4)"></i></span><span><b>Seq</b> is the selected track: 1 orange, 2 teal, 3 pink, 4 green. Dim when the tracks are off.</span></div>
     <div class="light"><i class="dot" style="background:var(--play)"></i><span><b>Play</b> blinks on the beat.</span></div>
-    <div class="light"><i class="dot" style="background:var(--rec)"></i><span><b>Record</b> red while recording, blinking in the count-in, dim when Overdub is on.</span></div>
+    <div class="light"><i class="dot" style="background:var(--rec)"></i><span><b>Record</b> red while recording; blinking on the beat in the count-in and while a take is armed, quickly while it finishes; dim when Overdub is on.</span></div>
     <div class="light"><i class="dot" style="background:#fff;border:1.5px solid #9a9ea3"></i><span><b>Arp, Chord</b> on when the mode is on. <b>Mutate</b> on while the track is a variation.</span></div>
     <div class="light"><i class="dot" style="background:#fff;border:1.5px solid #9a9ea3"></i><span><b>Hold</b> on when latched, blinking in Transpose Hold.</span></div>
     <div class="light"><i class="dot" style="background:#fff;border:1.5px solid #9a9ea3"></i><span><b>Encoder</b> on while a page is open. <b>Oct</b> brighter per octave.</span></div>
@@ -392,16 +398,17 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
     none: { held: [], title: "Nothing held: the keys play", spans: [], label: function () { return null; },
       notes: ["Click a button on the drawing, or pick one below, to see what the keys do while it is held."] },
     seq: { held: ["seq"], title: "Hold Seq: tracks",
-      spans: [[0, 3, "bank", "Select track"], [4, 7, "num", "Mute"], [8, 11, "num2", "Solo while held"]],
-      label: function (k) { return k < 4 ? "T" + (k + 1) : k < 8 ? "M" + (k - 3) : k < 12 ? "S" + (k - 7) : null; },
-      turn: "opens the step page of the selected track", click: "opens track settings", notes: ["A tap of Seq alone switches the tracks on or off."] },
+      spans: [[0, 3, "bank", "Select track"], [4, 7, "num", "Mute"], [8, 11, "num2", "Solo while held"], [12, 19, "num", "Step page: page 1–8"]],
+      label: function (k) { return k < 4 ? "T" + (k + 1) : k < 8 ? "M" + (k - 3) : k < 12 ? "S" + (k - 7) : k < 20 ? "P" + (k - 11) : null; },
+      turn: "opens the step page of the selected track", click: "opens track settings", notes: ["A tap of Seq alone switches the tracks on or off.", "Selecting a track puts the keys on it. Mute and solo act at once, on Home and on the step page; the page keys work on the step page."] },
     shift: { held: ["shift"], title: "Hold Shift: banks, patterns and the edit keys",
       spans: [[0, 3, "bank", "Bank"], [4, 19, "num", "Pattern 1–16 of the bank"], [20, 22, "edit", "Time Div"], [23, 24, "edit", "Nudge"], [25, 26, "edit", "Octave"], [27, 31, "edit", "Double, Quant, Reload, Clear, Undo"]],
       label: function (k) { return k < 4 ? "B" + (k + 1) : k < 20 ? String(k - 3) : EDIT[k - 20]; },
-      notes: ["The edit keys act on the selected track; Reload brings back the whole saved pattern, and Undo the track edited last (press it again to redo).",
+      notes: ["The edit keys act on the selected track; Reload brings back the whole saved pattern, and Undo the track edited last (press it again to redo). A run of the same adjustment, such as Octave three times, is one Undo.",
         "A bank key switches to the pattern with the same number in that bank.",
-        "Playing, a pattern takes over when track 1 next wraps, or at once with Pattern change At once. Stopped, at once.",
-        "With Shift, the buttons do what is printed under them in blue: Save, To Seq, Reset, Scale, Length, Overdub, Chain. Shift + Hold is Transpose Hold.", "To Seq writes what the arp is playing into the selected track; Undo takes it back.",
+        "Playing, a pattern takes over at the next bar, or at once with Pattern change At once. Stopped, at once.",
+        "Playing, a new length or time division (and Double) waits for the end of the track's loop.",
+        "With Shift, the buttons do what is printed under them in blue: Save, To Seq, Reset, Scale, Length, Overdub, Chain. Shift + Hold is Transpose Hold.", "To Seq writes what the arp is playing into the selected track; playing, the track takes over at the next bar. A track with notes asks first: press again to replace. Undo takes it back.",
         "With Shift, the strips are what is printed in blue under them: Gate and Spice. Three quick taps on Spice roll the dice."] },
     chan: { held: ["shift", "stop"], title: "Hold Shift + Stop: MIDI channels",
       spans: [[0, 3, "bank", "Pick a track first"], [4, 19, "num", "MIDI channel 1–16"]],
@@ -409,13 +416,13 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
       turn: "sets the home channel and puts the keys on it", notes: ["With no track picked, a numbered key sets the home channel and puts the keys on it.", "Add Seq for the selected track's channel.",
         "A tap of Shift + Stop flips the keys between Track and Home."] },
     len: { held: ["shift", "tempo"], title: "Hold Shift + Tempo: track length",
-      spans: [[0, 3, "bank", "Page of 16"], [4, 19, "num", "Length: 1–16 on that page"]],
-      label: function (k) { return k < 4 ? ["1–16", "17–32", "33–48", "49–64"][k] : k < 20 ? String(k - 3) : null; },
-      turn: "sets the length a step at a time, 1 to 64", notes: ["The length belongs to the selected track; each track has its own."] },
-    arp: { held: ["arp"], title: "Hold Arp: mode and octaves",
-      spans: [[0, 3, "bank", "Octaves"], [4, 9, "num", "Mode"]],
-      label: function (k) { return k < 4 ? String(k + 1) : k < 10 ? ["Up", "Down", "UpDn", "Rand", "Order", "Poly"][k - 4] : null; },
-      click: "opens arp settings", notes: ["A tap of Arp alone switches the arpeggiator on or off. Hold latches it."] },
+      spans: [[4, 11, "num", "Length: 1–8 bars"]],
+      label: function (k) { return k >= 4 && k < 12 ? (k - 3) + "B" : null; },
+      turn: "sets the length a step at a time, 1 to 128", notes: ["The length belongs to the selected track; each track has its own.", "Playing, it waits for the end of the track's loop: the screen reads 1 bar>2 bars, next loop.", "A live take on a track whose length you set keeps that length."] },
+    arp: { held: ["arp"], title: "Hold Arp: mode, octaves, rate and gate",
+      spans: [[0, 3, "bank", "Octaves"], [4, 9, "num", "Mode"], [20, 22, "edit", "Rate"]],
+      label: function (k) { return k < 4 ? String(k + 1) : k < 10 ? ["Up", "Down", "UpDn", "Rand", "Order", "Poly"][k - 4] : k >= 20 && k < 23 ? EDIT[k - 20] : null; },
+      click: "opens arp settings", notes: ["A tap of Arp alone switches the arpeggiator on or off. Hold latches it.", "Arp + the Bend strip sets the arp's gate; nothing is bent.", "The arp follows the keys: selecting a track or flipping to Home moves it and lets go of latched notes. Arp off never stops the tracks; Seq off never stops the arp."] },
     chord: { held: ["chord"], title: "Hold Chord: teach it a chord",
       spans: [[0, 31, "all", "Play the keys of your own chord, then let go of Chord: it is learned"]],
       label: function () { return ""; }, turn: "picks the chord preset", click: "opens the chord page", notes: ["A tap of Chord alone switches chord mode on or off."] }
