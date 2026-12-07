@@ -6,24 +6,32 @@
 #   make flash-sim       rehearse flashing it, in the emulator
 #   make fonts           write include/keystep_fonts.h again from third_party/x11-adobe (it is committed)
 #   make new APP=myapp   start examples/myapp from examples/hello
+#   make FONTS=stock     build with the stock firmware's fonts instead, into build/stock-fonts (needs
+#                        `just fetch`; the header is written there and never committed: the fonts are Arturia's)
 # Flashing a unit is `just flash myapp` in the repository root (tools/ksflash.py, docs/FLASHING.md).
 APP     ?= hello
 # The version in the image header. The bootloader does not compare versions (docs/BOOTLOADER.md).
 VERSION ?= 1.0.9
-BUILD   := build/$(APP)
+FONTS   ?=
+STOCKF  := build/stock-fonts/include
+BUILD   := $(if $(FONTS),build/stock-fonts/$(APP),build/$(APP))
 CC      := arm-none-eabi-gcc
 CFLAGS  := -mcpu=cortex-m0plus -mthumb -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-           -Wall -Wextra -Werror -Wno-override-init -Iinclude
+           -Wall -Wextra -Werror -Wno-override-init $(if $(FONTS),-I$(STOCKF)) -Iinclude
 LDFLAGS := -nostdlib -Wl,--gc-sections -Wl,-T,ld/keystep.ld -Wl,-Map,$(BUILD)/$(APP).map
 SRC     := $(wildcard src/*.c) $(wildcard examples/$(APP)/*.c)
 MS      ?= 3000
 
 all: $(BUILD)/$(APP).img
 
-$(BUILD)/$(APP).elf: $(SRC) include/*.h src/*.h $(wildcard examples/$(APP)/*.h) ld/keystep.ld
+$(BUILD)/$(APP).elf: $(SRC) include/*.h src/*.h $(wildcard examples/$(APP)/*.h) ld/keystep.ld $(if $(FONTS),$(STOCKF)/keystep_fonts.h)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) -lgcc -o $@
 	arm-none-eabi-size $@
+
+$(STOCKF)/keystep_fonts.h: ../tools/fontextract.py
+	@mkdir -p $(STOCKF)
+	cd .. && uv run tools/fontextract.py header -o sdk/$@
 
 $(BUILD)/$(APP).bin: $(BUILD)/$(APP).elf
 	arm-none-eabi-objcopy -O binary $< $@
