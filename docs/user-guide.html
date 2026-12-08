@@ -124,7 +124,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
 <section class="panel">
   <div class="head">
     <h1 class="word" style="font-size:40px">KEYSTEP <span>MK2000</span></h1>
-    <p>Four tracks, an arpeggiator, chords, scales and chains for the 32-key KeyStep mk2. Unofficial firmware: not made, endorsed or supported by Arturia. Installing it is at your own risk; copy your unit's memory first, as FLASHING.md describes.</p>
+    <p>Four tracks you record like a looper, each able to set its synth's program, with an arpeggiator, chords, scales and chains, for the 32-key KeyStep mk2. Unofficial firmware: not made, endorsed or supported by Arturia. Installing it is at your own risk; copy your unit's memory first, as FLASHING.md describes.</p>
   </div>
   <div class="unitwrap"><div id="unit-hero"></div></div>
   <p class="lede">Everything you do while playing is <b>a held button plus a key</b>. The keys keep the printing they have, and this guide names them by it: four <b>bank keys</b>, sixteen <b>numbered keys</b>, and twelve <b>edit keys</b> (the ones printed Rate and Seq Edit). The words in <span class="blue">blue</span> under a button are what it does with <kbd class="sh">Shift</kbd>.</p>
@@ -359,7 +359,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
     <div style="display:flex;flex-direction:column;gap:10px">
       <h2>Memory</h2>
       <p>MK2000 keeps its patterns where Arturia's firmware never looks, and never touches Arturia's patterns, settings or calibration. Switch between the two as often as you like: each finds its own as it left them.</p>
-      <p>A pattern is saved only by <kbd class="sh">Shift</kbd> + <kbd class="on">Seq</kbd>. The settings and the chains save themselves. Roughly 16 to 30 patterns fit; About shows the free memory.</p>
+      <p>A pattern is saved only by <kbd class="sh">Shift</kbd> + <kbd class="on">Seq</kbd>, with its tracks' channels and programs. The settings and the chains save themselves. Roughly 16 to 30 patterns fit; About shows the free memory.</p>
       <p class="small">Installing and going back: <a href="FLASHING.md">FLASHING.md</a>.</p>
     </div>
   </div>
@@ -419,7 +419,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
       spans: [[0, 3, "bank", "Pick a track first"], [4, 19, "num", "MIDI channel 1–16"]],
       label: function (k) { return k < 4 ? "T" + (k + 1) : k < 20 ? String(k - 3) : null; },
       turn: "sets the home channel and puts the keys on it", notes: ["With no track picked, a numbered key sets the home channel and puts the keys on it.", "Add Seq for the selected track's channel.",
-        "A tap of Shift + Stop flips the keys between Track and Home."] },
+        "A tap of Shift + Stop flips the keys between Track and Home.", "A track with a program sends it on its new channel, or is held if another track there sets a different one."] },
     len: { held: ["shift", "tempo"], title: "Hold Shift + Tempo: track length",
       spans: [[4, 11, "num", "Length: 1–8 bars"]],
       label: function (k) { return k >= 4 && k < 12 ? (k - 3) + "B" : null; },
