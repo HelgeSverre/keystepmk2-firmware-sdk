@@ -88,8 +88,17 @@ typedef struct {
                                            higher up some steps drop out or play an octave away */
     uint8_t dice;                       /* which set of random amounts Spice uses; Dice deals another */
     uint8_t flags;                      /* MK_TRACK_; saved as the byte that was `reserved` (0 before) */
+    uint8_t program;                    /* 0: none; 1-128: Program Change program - 1 on the track's channel */
+    uint8_t bank_msb, bank_lsb;         /* Bank Select CC 0 and CC 32 before it, 0-127, or MK_BANK_OFF: not sent */
+    uint8_t program_flags;              /* MK_PROGRAM_ */
     mk_step step[MK_STEPS];
 } mk_track;
+
+#define MK_BANK_OFF 0xFF
+enum {
+    MK_PROGRAM_ON_PLAY = 1,             /* sent on every Play from stopped too, not only when the pattern loads */
+    MK_PROGRAM_HELD = 2,                /* another track on the channel sets a different program: not sent */
+};
 
 enum { MK_TRACK_LENGTH_SET = 1 };       /* the length was chosen (Shift + Tempo, a menu, Double): recording
                                            an empty track keeps it instead of growing to what is played */

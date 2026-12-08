@@ -394,6 +394,7 @@ static void edit_key(int key) {
 
 static void set_track_channel(int which, int channel) {
     mk_engine_pattern()->track[which].channel = (uint8_t)channel;      /* sounding notes end on the old one */
+    program_edited(mk_engine_pattern(), which);         /* its program goes to the new channel, or is held there */
     app.dirty = 1;
 }
 

@@ -15,13 +15,14 @@
  * of part 0, which commits the version. Only then is the old version retired, by clearing the live
  * word of its part 0. At start-up a version counts if its part 0 header is intact and live; it is
  * damaged (loads report an error) if another part is missing, a payload CRC fails or the format
- * version is not 1, 2 or 3. If two versions of a record survive (power lost before the retire), the
+ * version is not 1 to 4. If two versions of a record survive (power lost before the retire), the
  * higher seq wins and the other is retired. Everything else - blank, half written, retired, erase
  * garbage, records of the old ks_store_* ("KSS1") - is free, and erased when it is next used.
  *
- * Pattern payload (a user scale, u16, follows the last track when the pattern has one): tempo (u16),
- * scale, root; then per track its 12 setting bytes, a mask of the steps that differ from an empty one
- * (64 bits in formats 1 and 2, 128 in format 3), and those steps. A step starts with a byte saying which
+ * Pattern payload: tempo (u16), scale, root; then per track its 12 setting bytes, a mask of the
+ * steps that differ from an empty one (64 bits in formats 1 and 2, 128 in formats 3 and 4), and
+ * those steps; in format 4, then per track program, bank MSB, bank LSB and program flags; last a
+ * user scale (u16) when the pattern has one. A step starts with a byte saying which
  * fields differ: 1 notes, 2 gate, 4 probability, 8 ratchet, 16 condition, 32 flags, 64 controllers,
  * 128 offset (formats 2 and 3). Notes are a byte of the poly slots in use, then note and velocity for
  * each; controllers a byte of those recorded, then their values; the others one byte each. FF
@@ -29,7 +30,9 @@
  * controllers as they are, and in formats 2 and 3 the offset after them, when that is shorter or
  * every field differs. A pattern is saved in the oldest format that holds it, so older firmware still
  * reads it: format 1 unless a step has an offset (format 2) or a track is longer than 64 steps or has
- * something in a step past 64 (format 3). Loading checks every field against its range: a value out
+ * something in a step past 64 (format 3), unless a track has a program to send (format 4, which
+ * is format 3 with the program bytes: older firmware reports it damaged rather than load it
+ * without them). Loading checks every field against its range: a value out
  * of range is put back to its default, a length the format cannot hold fails the load.
  *
  * System payload (kind 2, id 0): a byte of what is present (bit 0 the settings, bits 1-4 the chains
@@ -47,6 +50,7 @@
 #define FORMAT 1                            /* the system record, and patterns without offsets */
 #define FORMAT_OFFSETS 2
 #define FORMAT_LONG 3                       /* 128 steps, offsets */
+#define FORMAT_PROGRAMS 4                   /* format 3 and each track's program and bank select */
 #define SHORT_STEPS 64                      /* what formats 1 and 2 hold */
 #define KIND_PATTERN 1
 #define KIND_SYSTEM 2
@@ -59,7 +63,8 @@
 #define STEP_OFFSET 0x80
 #define TRACK_BYTES 12
 #define STEP_BYTES (2 * MK_POLY + 5 + MK_CONTROLLERS + 1)     /* raw, in formats 2 and 3 */
-#define PATTERN_MAX (4 + MK_TRACKS * (TRACK_BYTES + MK_STEPS / 8 + MK_STEPS * (1 + STEP_BYTES)) + 2)  /* + the user scale */
+#define PROGRAM_BYTES 4
+#define PATTERN_MAX (4 + MK_TRACKS * (TRACK_BYTES + MK_STEPS / 8 + MK_STEPS * (1 + STEP_BYTES) + PROGRAM_BYTES) + 2)  /* + the user scale */
 #define PARTS_MAX 4
 _Static_assert(MK_STEPS == 128 || MK_STEPS == SHORT_STEPS, "format 3 holds 128 steps");
 _Static_assert(PATTERN_MAX <= PARTS_MAX * PAYLOAD_MAX, "the worst-case pattern must fit in PARTS_MAX sectors");
@@ -197,7 +202,7 @@ static int record_of(const header *h) {
 }
 
 static int known(const header *h) {
-    return h->version == FORMAT || ((h->version == FORMAT_OFFSETS || h->version == FORMAT_LONG) && h->kind == KIND_PATTERN);
+    return h->version == FORMAT || (h->version >= FORMAT_OFFSETS && h->version <= FORMAT_PROGRAMS && h->kind == KIND_PATTERN);
 }
 
 static int retire(int s) {
@@ -567,7 +572,7 @@ static void encode_pattern(const void *data) {
         const mk_track *track = &pattern->track[t];
         uint8_t notes, controllers;
         uint32_t mask[MK_STEPS / 32] = { 0 };
-        int mask_bytes = format == FORMAT_LONG ? MK_STEPS / 8 : SHORT_STEPS / 8;
+        int mask_bytes = format >= FORMAT_LONG ? MK_STEPS / 8 : SHORT_STEPS / 8;
         put(track->channel);
         put(track->length);
         put(track->division);
@@ -585,6 +590,13 @@ static void encode_pattern(const void *data) {
         for (int i = 0; i < mask_bytes; i++) put((uint8_t)(mask[i / 4] >> 8 * (i % 4)));
         for (int s = 0; s < mask_bytes * 8; s++)
             if (mask[s / 32] >> s % 32 & 1) encode_step(&track->step[s]);
+    }
+    for (int t = 0; format == FORMAT_PROGRAMS && t < MK_TRACKS; t++) {
+        const mk_track *track = &pattern->track[t];
+        put(track->program);
+        put(track->bank_msb);
+        put(track->bank_lsb);
+        put(track->program_flags);
     }
     if (pattern->user_scale) {                      /* at the end, and only when there is one */
         put((uint8_t)pattern->user_scale);
@@ -643,6 +655,10 @@ static void sanitize_track(mk_track *track) {
     if (track->shift < -48 || track->shift > 48) track->shift = 0;
     track->spice = within(track->spice, 0, 100, 0);
     track->flags &= MK_TRACK_LENGTH_SET;
+    if (track->program > 128) track->program = 0;
+    if (track->bank_msb > 127) track->bank_msb = MK_BANK_OFF;
+    if (track->bank_lsb > 127) track->bank_lsb = MK_BANK_OFF;
+    track->program_flags &= MK_PROGRAM_ON_PLAY | MK_PROGRAM_HELD;
     for (int s = 0; s < MK_STEPS; s++) {
         mk_step *step = &track->step[s];
         for (int i = 0; i < MK_POLY; i++) {
@@ -667,7 +683,7 @@ static void decode_pattern(mk_pattern *pattern) {
     for (int t = 0; t < MK_TRACKS && !in.error; t++) {
         mk_track *track = &pattern->track[t];
         uint8_t mask[MK_STEPS / 8];
-        int mask_bytes = format == FORMAT_LONG ? MK_STEPS / 8 : SHORT_STEPS / 8;
+        int mask_bytes = format >= FORMAT_LONG ? MK_STEPS / 8 : SHORT_STEPS / 8;
         track->channel = get();
         track->length = get();
         track->division = get();
@@ -684,6 +700,14 @@ static void decode_pattern(mk_pattern *pattern) {
         if (track->length < 1 || track->length > mask_bytes * 8) in.error = 1;
         for (int s = 0; s < mask_bytes * 8 && !in.error; s++)
             if (mask[s / 8] >> s % 8 & 1) decode_step(&track->step[s]);
+        sanitize_track(track);
+    }
+    for (int t = 0; format == FORMAT_PROGRAMS && t < MK_TRACKS && !in.error; t++) {
+        mk_track *track = &pattern->track[t];
+        track->program = get();
+        track->bank_msb = get();
+        track->bank_lsb = get();
+        track->program_flags = get();
         sanitize_track(track);
     }
     if (!in.error && in.left == 2) {                /* a user scale follows the tracks when the pattern has one */
@@ -717,6 +741,11 @@ int mk_store_save(int slot, const mk_pattern *pattern) {
             if (track->step[s].offset && format == FORMAT) format = FORMAT_OFFSETS;
             if (s >= SHORT_STEPS && step_fields(&track->step[s], &notes, &controllers)) format = FORMAT_LONG;
         }
+    }
+    for (int t = 0; t < MK_TRACKS; t++) {
+        const mk_track *track = &pattern->track[t];
+        if (track->program || track->bank_msb != MK_BANK_OFF || track->bank_lsb != MK_BANK_OFF || track->program_flags)
+            format = FORMAT_PROGRAMS;
     }
     return save_record(slot, encode_pattern, pattern);
 }

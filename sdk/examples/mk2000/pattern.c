@@ -18,6 +18,8 @@ void mk_pattern_init(mk_pattern *pattern) {
         track->division = MK_DIV_16;
         track->swing = 50;
         track->gate = 50;
+        track->bank_msb = MK_BANK_OFF;
+        track->bank_lsb = MK_BANK_OFF;
         mk_steps_clear(track->step, MK_STEPS);
     }
 }

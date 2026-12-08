@@ -147,7 +147,12 @@ static void engine_realtime(uint8_t byte) {
     }
 }
 
-static void engine_switched(void) { switched = 1; }
+/* A pattern has taken over (from the tick, before its first notes, or at once while stopped): its
+ * programs go out first. */
+static void engine_switched(void) {
+    program_loaded(mk_engine_pattern());
+    switched = 1;
+}
 
 static uint32_t engine_random(void) {
     static uint32_t x = 0x2545F491;
@@ -478,12 +483,24 @@ static void thru_poll(thru_port *p, int port) {
 
 static mk_pattern *spare(void) { return mk_engine_pattern() == &buffers[0] ? &buffers[1] : &buffers[0]; }
 
+/* An empty slot keeps the tempo, channels and programs you had: the same synths are plugged in. */
 static void load_or_new(int slot, mk_pattern *into, const mk_pattern *like) {
-    if (mk_store_load(slot, into) == MK_STORE_OK) return;
-    mk_pattern_init(into);                              /* an empty slot keeps the channels and tempo you had */
-    if (!like) return;
-    into->tempo = like->tempo;
-    for (int t = 0; t < MK_TRACKS; t++) into->track[t].channel = like->track[t].channel;
+    if (mk_store_load(slot, into) != MK_STORE_OK) {
+        mk_pattern_init(into);
+        if (like) {
+            into->tempo = like->tempo;
+            for (int t = 0; t < MK_TRACKS; t++) {
+                mk_track *track = &into->track[t];
+                const mk_track *was = &like->track[t];
+                track->channel = was->channel;
+                track->program = was->program;
+                track->bank_msb = was->bank_msb;
+                track->bank_lsb = was->bank_lsb;
+                track->program_flags = was->program_flags;
+            }
+        }
+    }
+    program_resolve(into);
 }
 
 static void change_to(int slot, int now, uint32_t at) {
@@ -556,6 +573,7 @@ static void start(void) {
     chain_at = 0;
     chain_due = 0;                                      /* the first entry takes over on the first tick */
     if (chain_running) change_to(app.chain_bank * 16 + app.chain.pattern[0], 1, 0);
+    program_play(mk_engine_pending() ? mk_engine_pending() : mk_engine_pattern());     /* before MIDI Start */
     mk_engine_start();
     mk_arp_sync();                                      /* arp steps fall on the tracks' steps */
 }
@@ -624,6 +642,7 @@ void app_reload(void) {
     uint32_t state = app_lock();
     memcpy(mk_engine_pattern(), SCRATCH, sizeof *SCRATCH);
     app_unlock(state);
+    program_loaded(mk_engine_pattern());
     for (int t = 0; t < MK_TRACKS; t++) mk_engine_edited(t);
     app.dirty = 0;
     undo_track = 0xFF;
@@ -754,6 +773,7 @@ int main(void) {
     load_or_new(app.slot, &buffers[0], NULL);
     chain_load(app.slot / 16);
     mk_engine_init(&buffers[0], &io);
+    program_loaded(&buffers[0]);
     mk_engine_enable(app.settings.seq_on);
     mk_arp_init(&app.settings.arp, &arp_io);
     mk_clock_init(&clock_io);

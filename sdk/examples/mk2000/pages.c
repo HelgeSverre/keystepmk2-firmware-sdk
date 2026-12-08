@@ -14,7 +14,7 @@
 
 enum { LIST, INSIDE };          /* the step page's levels */
 enum { F_VELOCITY, F_GATE, F_PROBABILITY, F_RATCHET, F_CONDITION, F_TIE, F_OFFSET, FIELDS };
-enum { T_CHANNEL, T_LENGTH, T_DIVISION, T_SWING, T_GATE, T_SPICE, T_DIRECTION, T_FOLLOWS, T_SHIFT, T_QUANTIZE, T_CLEAR_AUTOM,
+enum { T_CHANNEL, T_PROGRAM, T_BANK_MSB, T_BANK_LSB, T_SEND_PROGRAM, T_LENGTH, T_DIVISION, T_SWING, T_GATE, T_SPICE, T_DIRECTION, T_FOLLOWS, T_SHIFT, T_QUANTIZE, T_CLEAR_AUTOM,
        TRACK_ENTRIES };
 enum { G_BRIGHTNESS, G_PATTERN_CHANGE, G_PHRASE, G_TEMPO, G_OVERDUB, G_REC_QUANTIZE, G_REC_AUTOM, G_KEYS, G_HOME_CHANNEL,
        G_AFTERTOUCH, G_SYNC, G_DIN_THRU, G_USB_THRU, G_CV, G_ABOUT, GLOBAL_ENTRIES };
@@ -30,7 +30,7 @@ typedef struct {
     uint8_t step;               /* per detent; 0 = cannot be changed */
     const char *const *words;   /* a word per value from `low`, or NULL to show the number */
     const char *unit;           /* after the number */
-    const char *zero;           /* shown instead of 0 */
+    const char *zero;           /* shown instead of the lowest value */
 } entry;
 
 typedef struct {
@@ -52,6 +52,7 @@ static const char *const version[] = { ks_version };
 static const char *const sensitivities[] = { "Off", "Low", "Medium", "High" };
 static const char *const automations[MK_CONTROLLERS + 1] = { "Bend", "Mod", "Aftertouch", "Pedal", "All" };
 static const char *const open_page[] = { "click: open" };
+static const char *const program_sends[] = { "On load", "Load + Play" };
 static const char *const pitch_formats[] = { "VoltOct", "HertzVolt" };
 static const char *const pitch_refs[] = { "C-2", "C-1", "C0", "C1", "C2", "C3" };
 static const char *const gate_formats[] = { "S-trig", "V-trig 5V", "V-trig 12V" };
@@ -78,6 +79,10 @@ static const entry step_fields[FIELDS] = {
 
 static const entry track_entries[TRACK_ENTRIES] = {
     { "Channel", 1, 16, 1, 0, 0, 0 },
+    { "Program", 0, 128, 1, 0, 0, "Off" },              /* 1-128: Program Change 0-127 */
+    { "Bank MSB", -1, 127, 1, 0, 0, "Off" },            /* CC 0 as sent */
+    { "Bank LSB", -1, 127, 1, 0, 0, "Off" },            /* CC 32 as sent */
+    { "Send program", 0, 1, 1, program_sends, 0, 0 },
     { "Length", 1, MK_STEPS, 1, 0, " steps", 0 },
     { "Time Div", 0, MK_DIV_COUNT - 1, 1, mk_div_name, 0, 0 },
     { "Swing", 50, 75, 1, 0, " %", 0 },
@@ -272,6 +277,10 @@ static int track_get(int which) {
     const mk_track *t = track();
     switch (which) {
     case T_CHANNEL: return t->channel + 1;
+    case T_PROGRAM: return t->program;
+    case T_BANK_MSB: return t->bank_msb == MK_BANK_OFF ? -1 : t->bank_msb;
+    case T_BANK_LSB: return t->bank_lsb == MK_BANK_OFF ? -1 : t->bank_lsb;
+    case T_SEND_PROGRAM: return (t->program_flags & MK_PROGRAM_ON_PLAY) != 0;
     case T_LENGTH: return mk_engine_queued_length(app.track) ? mk_engine_queued_length(app.track) : t->length;
     case T_DIVISION: return mk_engine_queued_division(app.track) >= 0 ? mk_engine_queued_division(app.track) : t->division;
     case T_SWING: return t->swing;
@@ -298,6 +307,13 @@ static void track_set(int which, int value) {
     before_edit();
     switch (which) {
     case T_CHANNEL: t->channel = (uint8_t)(value - 1); break;      /* sounding notes end on the old one */
+    case T_PROGRAM: t->program = (uint8_t)value; break;             /* sent when the edit ends */
+    case T_BANK_MSB: t->bank_msb = value < 0 ? MK_BANK_OFF : (uint8_t)value; break;
+    case T_BANK_LSB: t->bank_lsb = value < 0 ? MK_BANK_OFF : (uint8_t)value; break;
+    case T_SEND_PROGRAM:
+        if (value) t->program_flags |= MK_PROGRAM_ON_PLAY;
+        else t->program_flags &= (uint8_t)~MK_PROGRAM_ON_PLAY;
+        break;
     case T_LENGTH:                                      /* playing: at the end of the track's pass */
         t->flags |= MK_TRACK_LENGTH_SET;
         if (mk_engine_playing()) mk_engine_queue_length(app.track, value);
@@ -638,6 +654,13 @@ void pages_key_up(int key) { chord &= ~(1u << key); }
 
 static int clamp(int value, int low, int high) { return value < low ? low : value > high ? high : value; }
 
+/* The channel, program or bank of a track has been edited: its program goes out now, or it is held
+ * by another track on the channel (program.c). */
+static void edit_ended(void) {
+    if (kind != PAGE_TRACK || shown > T_BANK_LSB) return;
+    program_edited(mk_engine_pattern(), app.track);
+}
+
 void pages_turn(int by) {
     const menu *m = current_menu();
     app.redraw = 1;
@@ -664,13 +687,17 @@ void pages_click(void) {
     } else {
         if (editing && kind == PAGE_TRACK && shown == T_QUANTIZE) ui_quantize(quantize_strength);
         if (editing && kind == PAGE_TRACK && shown == T_CLEAR_AUTOM) clear_autom(autom_choice);
+        if (editing) edit_ended();
         editing = !editing;
     }
 }
 
 void pages_back(void) {
     app.redraw = 1;
-    if (editing) editing = 0;
+    if (editing) {
+        edit_ended();
+        editing = 0;
+    }
     else if (kind == PAGE_STEPS && level == INSIDE) level = LIST;
     else if (kind == PAGE_CV) {
         kind = PAGE_GLOBAL;
@@ -683,8 +710,8 @@ void pages_back(void) {
 
 static char *value_text(char *at, const entry *e, int value) {
     if (e->words) return put(at, e->words[value - e->low]);
-    if (!value && e->zero) return put(at, e->zero);
-    if (e->low < 0 && value > 0) at = put(at, "+");
+    if (value == e->low && e->zero) return put(at, e->zero);
+    if (e->low < 0 && !e->zero && value > 0) at = put(at, "+");
     if (e->unit && e->unit[0] == '.') {                 /* tenths: 65 is 6.5 */
         at = put_number(put(put_number(at, value / 10), "."), value % 10);
         return put(at, e->unit + 1);
@@ -779,8 +806,14 @@ static void step_screen(void) {
  * entry's name above and its value in the large font, boxed. */
 static void menu_screen(const char *title, const menu *m) {
     const entry *e = &m->entries[shown];
-    char line[32];
+    char line[32], held[24];
+    held[0] = 0;
     value_text(line, e, m->get(shown));
+    if (kind == PAGE_TRACK && shown == T_PROGRAM && !editing) {     /* "held: T1 on ch 3" */
+        const mk_pattern *p = mk_engine_pattern();
+        int by = program_holder(p, app.track);
+        if (by >= 0) put_number(put(put_number(put(held, "held: T"), by + 1), " on ch "), p->track[by].channel + 1);
+    }
     if (editing) {
         text(SMALL, 0, TOP, e->name);
         boxed(LARGE, 1, MID, line);
@@ -793,6 +826,7 @@ static void menu_screen(const char *title, const menu *m) {
     right(SMALL, TOP, where);
     text(LARGE, 0, MID, e->name);
     text(SMALL, 0, LOW, line);
+    if (held[0]) right(SMALL, LOW, held);
 }
 
 /* Editing the user scale: the twelve notes from the root, a filled cell for each one in it. */

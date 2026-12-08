@@ -208,7 +208,8 @@ static int same_pattern(const mk_pattern *a, const mk_pattern *b) {
         if (x->channel != y->channel || x->length != y->length || x->division != y->division || x->swing != y->swing ||
             x->gate != y->gate || x->direction != y->direction || x->muted != y->muted ||
             x->follows_transpose != y->follows_transpose || x->shift != y->shift || x->spice != y->spice ||
-            x->dice != y->dice || x->flags != y->flags) {
+            x->dice != y->dice || x->flags != y->flags || x->program != y->program || x->bank_msb != y->bank_msb ||
+            x->bank_lsb != y->bank_lsb || x->program_flags != y->program_flags) {
             SAY("  track %d fields differ\n", t);
             return 0;
         }
@@ -429,6 +430,46 @@ static void test_long(void) {
     CHECK_EQ(format_of(7), 1);
     CHECK_EQ(stored_bytes(7), plain);
     printf("ok long\n");
+}
+
+/* A program on any track: format 4, four bytes a track more; none, the format it was before. With a
+ * user scale too, both come back. A program out of range loads as none. */
+static void test_programs(void) {
+    make_typical(&a, 5);
+    CHECK_EQ(sectors_for(&a), 1);
+    int plain = stored_bytes(7), before = format_of(7);
+    a.track[0].program = 13;
+    a.track[0].bank_msb = 0;
+    a.track[0].bank_lsb = 2;
+    a.track[0].program_flags = MK_PROGRAM_ON_PLAY;
+    a.track[2].program = 128;
+    a.track[2].bank_lsb = 127;
+    a.track[3].program = 5;
+    a.track[3].program_flags = MK_PROGRAM_HELD;
+    CHECK_EQ(sectors_for(&a), 1);
+    CHECK_EQ(format_of(7), 4);
+    CHECK_EQ(stored_bytes(7), plain + MK_TRACKS * (8 + 4) + (before < 3 ? 0 : -MK_TRACKS * 8));
+    a.user_scale = 0x0A5B;
+    CHECK_EQ(sectors_for(&a), 1);
+    a.user_scale = 0;
+    a.track[1].program = 200;                           /* out of range: none, on load */
+    fresh();
+    CHECK_EQ(mk_store_save(7, &a), MK_STORE_OK);
+    CHECK_EQ(mk_store_load(7, &b), MK_STORE_OK);
+    CHECK_EQ(b.track[1].program, 0);
+    CHECK_EQ(b.track[0].program, 13);
+    for (int t = 0; t < MK_TRACKS; t++) {
+        a.track[t].program = 0;
+        a.track[t].bank_msb = a.track[t].bank_lsb = MK_BANK_OFF;
+        a.track[t].program_flags = 0;
+    }
+    CHECK_EQ(sectors_for(&a), 1);
+    CHECK_EQ(format_of(7), before);                     /* none: what older firmware reads */
+    CHECK_EQ(stored_bytes(7), plain);
+    make_worst(&a, 9);                                  /* the worst pattern with programs still fits */
+    for (int t = 0; t < MK_TRACKS; t++) a.track[t].program = (uint8_t)(t + 1);
+    CHECK(sectors_for(&a) <= WORST);
+    printf("ok programs\n");
 }
 
 /* Values out of range load as their defaults; a length the format cannot hold fails the load. */
@@ -1119,6 +1160,7 @@ int main(void) {
     test_user_scale();
     test_format1();
     test_long();
+    test_programs();
     test_validation();
     test_fill();
     test_overwrite();

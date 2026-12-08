@@ -147,6 +147,12 @@ int text(const ks_font *font, int x, int y, const char *s);        /* returns th
 void right(const ks_font *font, int y, const char *s);
 int boxed(const ks_font *font, int x, int y, const char *s);       /* dark on a filled box */
 void cells(int used, int cursor);               /* sixteen cells along the bottom, one bit each */
+/* program.c: each track's program and bank select */
+void program_loaded(const mk_pattern *p);       /* the pattern now playing: send what changed */
+void program_play(const mk_pattern *p);         /* Play from stopped: the tracks set to Load + Play */
+void program_edited(mk_pattern *p, int track);  /* channel, program or bank edited: hold or free, and send */
+void program_resolve(mk_pattern *p);            /* after loading: fix the holds */
+int program_holder(const mk_pattern *p, int track);     /* the track holding `track` back, or -1 */
 char *length_text(char *at, int length, int division);     /* "3 bars", "1 bar", "2 bars + 4", "4 steps" */
 char *steps_text(char *at, int steps);                      /* "48 steps", "1 step" */
 int steps_in_bar(int division);                             /* 16 at 1/16; 0 when a bar is no whole number of steps */

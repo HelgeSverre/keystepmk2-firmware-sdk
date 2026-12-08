@@ -927,6 +927,95 @@ def check_mk_acceptance() -> str:
     return "four tracks at 138 BPM: two free takes, Arp To Seq, a fixed two-bar take and a mute, without stopping"
 
 
+def check_mk_program() -> str:
+    """Program and bank select per track: MIDI 1.0 order, when they go out, and the hold on a clash."""
+    board = mk2000()
+    mk_record_steps(board, ("k7",))  # track 1: C4, channel 1
+
+    def out() -> bytes:  # without the clock, with Start and Stop
+        data = bytes(b for b in board.midi_out if b != 0xF8)
+        board.midi_out.clear()
+        return data
+
+    full = bytes([0xB0, 0, 0, 0xB0, 32, 2, 0xC0, 12])
+    hold(board, "seq")
+    tap(board, "encoder")
+    let_go(board, "seq")
+    out()
+    menu_set(board, "Program", 13)  # Off -> 13: Program Change 12 when the edit ends
+    menu_set(board, "Bank MSB", 1)  # Off -> 0
+    menu_set(board, "Bank LSB", 3)  # Off -> 2
+    sent_ = out()
+    assert sent_ == bytes([0xC0, 12, 0xB0, 0, 0, 0xC0, 12]) + full, (
+        f"bank MSB, LSB, program, nothing between: {sent_.hex(' ')}"
+    )
+    menu_to(board, "Program")
+    assert shows(board, "13"), all_text(board)
+
+    tap(board, "play", 40, 0)  # Send program On load: Play sends nothing
+    board.run(200)
+    tap(board, "stop")
+    assert 0xC0 not in out(), "On load: not on Play"
+    menu_set(board, "Send program", 1)  # Load + Play
+    out()
+    tap(board, "play", 40, 0)
+    board.run(200)
+    tap(board, "stop")
+    data = out()
+    assert full in data and data.index(full) < data.index(0xFA) < data.index(0x90), (
+        f"Load + Play: the program before MIDI Start and the first note: {data.hex(' ')}"
+    )
+
+    tap(board, "back")
+    hold(board, "seq")
+    tap(board, "k1")  # track 2
+    tap(board, "encoder")
+    let_go(board, "seq")
+    menu_set(board, "Channel", -1)  # channel 1, as track 1
+    out()
+    menu_set(board, "Program", 7)  # a different program on track 1's channel: held
+    assert not any(b & 0xF0 == 0xC0 for b in out()), "held: nothing sent"
+    menu_to(board, "Program")
+    assert shows(board, "held: T1 on ch 1"), all_text(board)
+    menu_set(board, "Channel", 2)  # channel 3: the clash is over
+    assert out()[-2:] == bytes([0xC2, 6]), "freed: sent on its own channel"
+    menu_to(board, "Program")
+    assert not shows(board, "held"), all_text(board)
+    tap(board, "back")
+
+    save_pattern(board)  # pattern 1: track 1 program 13, track 2 program 7 on channel 3
+    shift_key(board, "k5")  # pattern 2, empty: the programs come along, already set, so nothing is sent
+    assert not any(b & 0xF0 == 0xC0 for b in out()), "a new pattern keeps the programs"
+    hold(board, "seq")
+    tap(board, "k0")  # track 1
+    tap(board, "encoder")
+    let_go(board, "seq")
+    menu_set(board, "Program", 7)  # track 1: 20
+    tap(board, "back")
+    mk_record_steps(board, ("k9",))  # D4
+    save_pattern(board)
+    out()
+    shift_key(board, "k4")  # pattern 1 while stopped: only track 1 differs
+    data = out()
+    assert data == full, f"loading sends what changed: {data.hex(' ')}"
+    tap(board, "play", 40, 0)
+    board.run(300)
+    out()
+    shift_key(board, "k5")  # pattern 2 at the next bar: its program before its first note
+    board.run(2000)
+    data = out()
+    change = bytes([0xB0, 0, 0, 0xB0, 32, 2, 0xC0, 19])
+    assert change in data and data.index(change) < data.index(0x90, data.index(change)), data.hex(" ")
+    tap(board, "stop")
+
+    shift_key(board, "k4")
+    board.run(2500)  # the slot in use, saved with the settings
+    again = sdk("mk2000", 1700, flash=bytes(board.flash.mem))  # keeps what start-up sent
+    data = bytes(b for b in again.midi_out if b < 0xF8)
+    assert full in data and bytes([0xC2, 6]) in data, f"start-up sends the pattern's programs: {data.hex(' ')}"
+    return "bank MSB, LSB and program back to back; on load, on Play when set, at the bar; a clash held until it ends"
+
+
 def check_mk_identity() -> str:
     board = mk2000()
     info = board.usb.host.enumerate()
@@ -1053,7 +1142,7 @@ def played(board: emu.Board, ms: int = 560) -> list[int]:
 def menu_to(board: emu.Board, name: str) -> None:
     """In a menu, not editing: turn to the entry called `name`."""
     for direction in (1, -1):
-        for _ in range(16):
+        for _ in range(24):
             if shows(board, name):
                 return
             turn(board, direction)
@@ -2550,6 +2639,7 @@ CHECKS = {
     "mk2000 handover": check_mk_handover,
     "mk2000 undo group": check_mk_undo_group,
     "mk2000 acceptance": check_mk_acceptance,
+    "mk2000 program": check_mk_program,
     "mk2000 edit keys": check_mk_edit_keys,
     "mk2000 solo tempo transpose": check_mk_solo_tempo_transpose,
     "mk2000 step fields": check_mk_step_fields,
