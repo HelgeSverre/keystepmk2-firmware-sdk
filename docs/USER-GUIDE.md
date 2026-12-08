@@ -129,10 +129,42 @@ division: 16 at 1/16, 8 at 1/8, 24 at 1/16 triplets.
 
 ![Shift + Tempo: a length waiting for the loop](previews/length-layer@4x.png)
 
-**Track settings** (Seq + encoder click): Channel, Length, Time Div, Swing (50–75 %), Gate
-(10–90 %), Direction (Forward, Reverse, Pendulum, Random), Follows transpose, Shift (−48 to +48
-semitones), Spice, Quantize and Clear automation. Turn to move, click to edit, turn to change, click or Back
-to finish.
+**Track settings** (Seq + encoder click): Channel, Program, Bank MSB, Bank LSB, Send program,
+Length, Time Div, Swing (50–75 %), Gate (10–90 %), Direction (Forward, Reverse, Pendulum, Random),
+Follows transpose, Shift (−48 to +48 semitones), Spice, Quantize and Clear automation. Turn to
+move, click to edit, turn to change, click or Back to finish.
+
+### Programs and banks
+
+A track can set the program of the synth on its channel: a Virus part in Multi mode, or any synth
+that takes Program Change.
+
+| Entry | Values | Sent as |
+|---|---|---|
+| Program | Off, 1–128 | Program Change 0–127 |
+| Bank MSB | Off, 0–127 | CC 0, the value as shown |
+| Bank LSB | Off, 0–127 | CC 32, the value as shown |
+| Send program | On load, Load + Play | When it goes out |
+
+- The bank bytes go out only with a program, MSB then LSB then the program, back to back, as the
+  MIDI specification asks. Leave a bank byte Off when the synth does not use it: the Korg
+  minilogue xd takes MSB 0 and LSB 0–4; the Virus classics only CC 32; the OP-1 field neither.
+  The synth's manual lists what its banks are numbered.
+- **On load**: when the pattern starts playing or is picked (also by a chain, Reload or start-up),
+  and when you finish editing the setting, so you hear it. A channel that already has that program
+  from MK2000 is not sent again. Play does not send it, so changes you made on the synth survive
+  stopping and starting.
+- **Load + Play**: also on every Play from stopped, before MIDI Start. The synth goes back to the
+  program each time, losing edits made on it.
+- A pattern picked while playing sends its programs on the bar where it takes over, right before
+  its first notes. Most synths change sound there; some cut what is sounding.
+- **Two tracks on one channel** with different programs would fight over one synth. The track you
+  just edited onto the clash (its channel or its program) is held: it sends nothing, and its
+  Program entry says `held: T1 on ch 3`. It is freed as soon as the clash is gone, by changing its
+  channel or program, or the other track's. The same program on both tracks is no clash.
+- Many synths ignore Program Change until it is switched on in their own settings (the minilogue
+  xd's MIDI Rx Prog Chg, the Moog Muse's Receive Pgm Chng, each Virus part's Prog Change).
+- A new pattern from an empty slot takes the programs with the channels.
 
 ### MIDI channels
 

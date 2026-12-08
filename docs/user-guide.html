@@ -283,12 +283,17 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
     <div style="display:flex;flex-direction:column;gap:12px">
       <h2>Track settings</h2><p class="small"><kbd class="on">Seq</kbd> + <kbd class="enc">click</kbd>. Turn to move, click to edit, turn to change, click or Back to finish.</p>
       <div class="tw"><table>
-        <tr><td>Channel</td><td>1–16</td></tr><tr><td>Length</td><td>1–128 steps</td></tr>
+        <tr><td>Channel</td><td>1–16</td></tr>
+        <tr><td>Program</td><td>Off, 1–128: Program Change on the track's channel</td></tr>
+        <tr><td>Bank MSB, Bank LSB</td><td>Off, 0–127: CC 0 and CC 32 before the program, as the synth's manual numbers them</td></tr>
+        <tr><td>Send program</td><td>On load: when the pattern loads and when you finish editing it. Load + Play: also on every Play</td></tr>
+        <tr><td>Length</td><td>1–128 steps</td></tr>
         <tr><td>Time Div</td><td>1/2 to 1/32, dotted and triplet</td></tr><tr><td>Swing</td><td>50–75 %</td></tr>
         <tr><td>Gate</td><td>10–90 %</td></tr><tr><td>Spice</td><td>0–100 %</td></tr><tr><td>Direction</td><td>Forward, Reverse, Pendulum, Random</td></tr>
         <tr><td>Follows transpose</td><td>Moves when another track is transposed</td></tr><tr><td>Shift</td><td>−48 to +48 semitones</td></tr>
         <tr><td>Quantize</td><td>50 % or 100 %</td></tr><tr><td>Clear automation</td><td>Bend, Mod, Aftertouch, Pedal, All</td></tr>
       </table></div>
+      <p class="small">Two tracks on one channel with different programs: the one you edited onto the clash is held, shows <b>held: T1 on ch 3</b> and sends nothing until the clash is gone. Many synths need program change reception switched on in their own settings.</p>
     </div>
     <div style="display:flex;flex-direction:column;gap:12px">
       <h2>Global settings</h2><p class="small"><kbd class="enc">click</kbd> with nothing held. To begin with: Brightness 10, Pattern change Next bar, Chain phrase Auto, Tempo on change When stopped, Overdub Off, Rec Quantize and Rec Autom On, Keys Track, Home channel 1, Aft Sensitivity Medium, Clock Receive Auto, both thru settings Off. Saved two seconds after a change, once stopped.</p>
