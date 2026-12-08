@@ -70,8 +70,8 @@ The home screen shows all four tracks at once.
   it when the keys play it. Then its steps, a cell per step (a pixel per step on long tracks),
   with a tick at each bar and a line where it is playing. A muted track's steps are hollow.
 - On the right: `R` while it records (blinking on the beat while armed, quickly while finishing),
-  `M` muted, `S` soloed; then its length, `1B` for whole bars or the number of steps, `>2B` when a
-  new length waits for the end of its loop, `-` for an empty track.
+  `M` muted, `S` soloed; then its length in bars and steps over (`2B`, `2B+4`; under a bar, the
+  steps alone: `12`), `>2B` when a new length waits for the end of its loop, `-` for an empty track.
 
 **Overlays.** A change you make with a control (time division, length, Double, arp rate and gate,
 Spice, octave, messages such as `Pattern Saved`) shows large over the home screen for about a
@@ -121,11 +121,17 @@ the overlay and the track's lane show it as waiting (`NEXT LOOP`, `>2B`). Stoppe
 once. Mutes, solos and Stop always act at once. A shorter length keeps the steps after it: make
 the track long again and they come back.
 
+**The length screen** (Shift + Tempo) shows the length in bars, large (`3 bars`, `2 bars + 4`),
+the steps at the top right (`48 steps`), and a ruler along the bottom: a pixel a step, a gap at
+each bar line. A length waiting for the loop shows both (`1 > 2 bars`, `16 > 32 steps`), `next
+loop`, and the ruler's outline up to the new length. How many steps make a bar depends on the time
+division: 16 at 1/16, 8 at 1/8, 24 at 1/16 triplets.
+
 ![Shift + Tempo: a length waiting for the loop](previews/length-layer@4x.png)
 
 **Track settings** (Seq + encoder click): Channel, Length, Time Div, Swing (50–75 %), Gate
 (10–90 %), Direction (Forward, Reverse, Pendulum, Random), Follows transpose, Shift (−48 to +48
-semitones), Spice, Quantize and Clear Autom. Turn to move, click to edit, turn to change, click or Back
+semitones), Spice, Quantize and Clear automation. Turn to move, click to edit, turn to change, click or Back
 to finish.
 
 ### MIDI channels
@@ -184,7 +190,7 @@ Live recording works like a looper, without stopping the music:
 - **Quant** (Shift + Quant) puts every step of the track on the grid. Track settings has Quantize
   50 % for half way.
 - **Rec Autom** (on by default): the Bend strip, the Mod strip, aftertouch and the pedal are
-  recorded into the steps while you record live. Clear Autom in track settings takes them off
+  recorded into the steps while you record live. Clear automation in track settings takes them off
   again, one kind or all.
 
 ## Editing steps

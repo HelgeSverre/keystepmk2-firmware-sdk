@@ -141,7 +141,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
     </div>
     <div class="shot">
       <img class="native" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAAAAAD/SS/5AAABK0lEQVR4nN1X4RqDIAjk/V/61qbiQUpmfdk3fix2EdwONCcikM0A6Cc7+bZ6oO+h+eBSZUtMyRNowlGfrrfJG6z/jYNnr7CYVPXaIjCvQA5PyhIBvcBiYwSGrfQ050WTAAiDF4cJAIyMESC5uaOlVspaW2Hr3qFAn4BmJgWcdw+BPAG+BW6qVeNfbJG6uwzPEmgMIYz0b7B5Ild/Qp4Omom9tdEO3AuOCchCAlhMgDeZKbs+xm9YCMirFB59pnDqABHITfME2q3cdfio5Sa07pFAfdcXAjSeZac0gNnTwGEGCLRUBVSDZxUQVUBEVswAVPfldieNXqrOQc4fkyI7qhw/200w/VqO8rX5RfEPKBAxfsEMLLbhvxr/S8AdgNF0j4EwOC69fBSWEvgA4h/wLNBQEMQAAAAASUVORK5CYII=" width="128" height="32" alt="The home screen: four track lanes">
-      <p class="small"><b>Home screen</b>, as the unit draws it. Top: tempo (<b>Ext 121.3</b> on an outside clock), the pattern as bank-number with <b>*</b> for unsaved edits and <b>&gt;1-4</b> for one waiting, the scale in force when there is room (<b>D Min</b>), <b>Seq off</b> when the tracks are off, where the keys go (<b>Kbd T2</b>, or <b>Kbd 10</b> for home channel 10), and play or stop. A lane per track: its number (boxed when selected, <b>K</b> when the keys play it), its steps with a tick per bar and a line where it plays, hollow when muted. Right: <b>R</b> recording, <b>M</b> muted, <b>S</b> soloed, and the length: <b>1B</b> in bars, <b>16</b> in steps, <b>&gt;2B</b> waiting for the loop, <b>-</b> empty.</p>
+      <p class="small"><b>Home screen</b>, as the unit draws it. Top: tempo (<b>Ext 121.3</b> on an outside clock), the pattern as bank-number with <b>*</b> for unsaved edits and <b>&gt;1-4</b> for one waiting, the scale in force when there is room (<b>D Min</b>), <b>Seq off</b> when the tracks are off, where the keys go (<b>Kbd T2</b>, or <b>Kbd 10</b> for home channel 10), and play or stop. A lane per track: its number (boxed when selected, <b>K</b> when the keys play it), its steps with a tick per bar and a line where it plays, hollow when muted. Right: <b>R</b> recording, <b>M</b> muted, <b>S</b> soloed, and the length in bars and steps over: <b>2B</b>, <b>2B+4</b> (steps alone under a bar), <b>&gt;2B</b> waiting for the loop, <b>-</b> empty.</p>
       <img class="native" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAAAAAD/SS/5AAAA60lEQVR4nOWW2w7EIAhE+f+fnkaRW7UPzSKbVJqGTG+coqCEZtTOZmA52bi6uJNg4A9D1fqZTdGnyB2Hk9KUv4l+5JOsAIIvAdCBjwA6NwRgMKQDwKuQAQ+5DwA3tRwC3FkzAaz4AoBNQivDbcVwsGkT1EQvm+G+8K4LDwxXlTUI7IKoB5Dk18f3ABRXgFoAE8XxJ4Dq+JZ1VwX/AdBKrG0Exxt+sCQAsi2grAjaFscCIa1CvbyZCwDboiNIWaeiT9oZ9A95ABDCrxcCsAwxHwEocwiM4VUGPgUgPfjVJMwHcHKqv+FU5gEcbxdZf1zADueXQAAAAABJRU5ErkJggg==" width="128" height="32" alt="An overlay: T2 Time Div 1/32, next loop">
       <p class="small"><b>Overlays.</b> A change you make shows large for about a second and goes by itself; turning or pressing again keeps it up. Nothing waits on it. <b>NEXT LOOP</b>: the change starts when the track next comes round.</p>
     </div>
@@ -181,7 +181,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
     <div class="gl">
       <div class="g"><div class="c"><b>Rec Quantize</b></div><div class="d">On: live notes land on the grid. Off: they keep the moment you played them. In global settings.</div></div>
       <div class="g"><div class="c"><b>Rec Autom</b></div><div class="d">On: the strips, aftertouch and pedal are recorded into the steps while you record live.</div></div>
-      <div class="g"><div class="c"><b>Clear Autom</b></div><div class="d">In track settings: takes recorded Bend, Mod, Aftertouch or Pedal off the track.</div></div>
+      <div class="g"><div class="c"><b>Clear automation</b></div><div class="d">In track settings: takes recorded Bend, Mod, Aftertouch or Pedal off the track.</div></div>
       <div class="g"><div class="c"><b>Nothing played</b></div><div class="d">The track stays as it was: <b>Nothing recorded</b>. A take ends by itself at 128 steps.</div></div>
       <div class="g"><div class="c"><kbd class="on">Seq</kbd> + <kbd class="key bk">bank key</kbd></div><div class="d">During a take: the old track finishes at the next bar, the new one starts there. Your notes go to the new track at once.</div></div>
       <div class="g"><div class="c"><kbd>Stop</kbd></div><div class="d">Ends a take at once; what you played is kept, to a whole bar. <kbd class="sh">Shift</kbd> + <kbd class="key ek">Undo</kbd> takes a take back.</div></div>
@@ -287,7 +287,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
         <tr><td>Time Div</td><td>1/2 to 1/32, dotted and triplet</td></tr><tr><td>Swing</td><td>50–75 %</td></tr>
         <tr><td>Gate</td><td>10–90 %</td></tr><tr><td>Spice</td><td>0–100 %</td></tr><tr><td>Direction</td><td>Forward, Reverse, Pendulum, Random</td></tr>
         <tr><td>Follows transpose</td><td>Moves when another track is transposed</td></tr><tr><td>Shift</td><td>−48 to +48 semitones</td></tr>
-        <tr><td>Quantize</td><td>50 % or 100 %</td></tr><tr><td>Clear Autom</td><td>Bend, Mod, Aftertouch, Pedal, All</td></tr>
+        <tr><td>Quantize</td><td>50 % or 100 %</td></tr><tr><td>Clear automation</td><td>Bend, Mod, Aftertouch, Pedal, All</td></tr>
       </table></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:12px">
@@ -418,7 +418,7 @@ svg.unitsvg .ubtn[data-b]:focus-visible rect:last-of-type { stroke: var(--blue);
     len: { held: ["shift", "tempo"], title: "Hold Shift + Tempo: track length",
       spans: [[4, 11, "num", "Length: 1–8 bars"]],
       label: function (k) { return k >= 4 && k < 12 ? (k - 3) + "B" : null; },
-      turn: "sets the length a step at a time, 1 to 128", notes: ["The length belongs to the selected track; each track has its own.", "Playing, it waits for the end of the track's loop: the screen reads 1 bar>2 bars, next loop.", "A live take on a track whose length you set keeps that length."] },
+      turn: "sets the length a step at a time, 1 to 128", notes: ["The length belongs to the selected track; each track has its own.", "The screen shows bars large, the steps at the top right and a ruler of the steps with a gap at each bar line.", "Playing, it waits for the end of the track's loop: the screen reads 1 > 2 bars, 16 > 32 steps, next loop.", "A live take on a track whose length you set keeps that length."] },
     arp: { held: ["arp"], title: "Hold Arp: mode, octaves, rate and gate",
       spans: [[0, 3, "bank", "Octaves"], [4, 9, "num", "Mode"], [20, 22, "edit", "Rate"]],
       label: function (k) { return k < 4 ? String(k + 1) : k < 10 ? ["Up", "Down", "UpDn", "Rand", "Order", "Poly"][k - 4] : k >= 20 && k < 23 ? EDIT[k - 20] : null; },

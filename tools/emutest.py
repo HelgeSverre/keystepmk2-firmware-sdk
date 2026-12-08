@@ -678,22 +678,25 @@ def check_mk_lengths() -> str:
     board = mk2000()
     mk_record_steps(board, ("k0", "k2", "k4", "k5"))  # F3 G3 A3 Bb3: four steps
     hold(board, "shift", "tempo")
-    assert shows(board, "4 st"), all_text(board)
+    assert shows(board, "4 steps"), all_text(board)
     tap(board, "k5")  # the numbered key 2: two bars, at once while stopped
-    assert shows(board, "2 bars"), all_text(board)
+    assert shows(board, "2 bars") and shows(board, "32 steps"), f"bars large, steps beside: {all_text(board)}"
+    turn(board, 4)
+    assert shows(board, "2 bars + 4") and shows(board, "36 steps"), all_text(board)
+    turn(board, -4)
     let_go(board, "tempo", "shift")
     times = [t for t, _c, _n, v in play_from_top(board, 4300) if v]
     assert near(times[4] - times[0], 4000, 6), f"the four steps, then two bars on: {times}"
     shift_key(board, "k31")  # Undo
     hold(board, "shift", "tempo")
-    assert shows(board, "4 st"), f"Undo: four steps again {all_text(board)}"
+    assert shows(board, "4 steps"), f"Undo: four steps again {all_text(board)}"
     let_go(board, "tempo", "shift")
 
     tap(board, "play", 40, 0)  # while playing, length and division wait for the end of the track's loop
     board.run(130)
     hold(board, "shift", "tempo")
     turn(board, 1)  # five steps
-    assert shows(board, "5 st"), all_text(board)
+    assert shows(board, "5 steps"), all_text(board)
     let_go(board, "tempo", "shift")
     board.run(1000)
     times = [t for t, _n in timed_notes(board, 1300)]
@@ -1090,7 +1093,7 @@ def check_mk_edit_keys() -> str:
     shift_key(board, "k26")
     shift_key(board, "k27")  # Double: eight steps
     hold(board, "shift", "tempo")
-    assert shows(board, "8 st"), all_text(board)
+    assert shows(board, "8 steps"), all_text(board)
     let_go(board, "tempo", "shift")
     assert played(board, 1100)[:8] == base * 2
     for key, gap in (("k21", 62.5), ("k20", 125), ("k20", 250), ("k21", 125), ("k22", 250 / 3), ("k22", 125)):
@@ -1106,7 +1109,7 @@ def check_mk_edit_keys() -> str:
     assert shows(board, "Reloaded"), all_text(board)
     board.run(1300)
     hold(board, "shift", "tempo")
-    assert shows(board, "4 st"), f"Reload returns to the saved pattern: {all_text(board)}"
+    assert shows(board, "4 steps"), f"Reload returns to the saved pattern: {all_text(board)}"
     let_go(board, "tempo", "shift")
     assert played(board)[:4] == base
     return "nudge, octave, double, time division slower, faster and triplet, clear, undo, reload"
@@ -1193,7 +1196,7 @@ def check_mk_step_fields() -> str:
     assert played(board, 1040)[:6] == [53, 55, 55, 53, 55, 55], "a 1 of 2 step plays every other pass"
     hold(board, "shift", "tempo")
     turn(board, 18)
-    assert shows(board, "20 st"), all_text(board)
+    assert shows(board, "20 steps"), all_text(board)
     let_go(board, "tempo", "shift")
     hold(board, "seq")
     turn(board, 1)
@@ -1417,12 +1420,12 @@ def check_mk_controls() -> str:
     hold(board, "seq")
     tap(board, "encoder")
     let_go(board, "seq")
-    menu_to(board, "Clear Autom")
+    menu_to(board, "Clear automation")
     tap(board, "encoder")
     tap(board, "encoder")  # All
     tap(board, "back")
     assert shows(board, "Autom Cleared"), all_text(board)
-    assert cc1(520) == [], "Clear Autom takes it off the track"
+    assert cc1(520) == [], "Clear automation takes it off the track"
     shift_key(board, "k31")  # Undo
     assert cc1(520) == [(1, 127), (3, 63)], "and Undo brings it back"
     tap(board, "encoder")
@@ -1441,7 +1444,7 @@ def check_mk_controls() -> str:
     board.press("k7")
     board.adc[0] = 4095
     assert 0xD0 not in sent(board), "Aft Sensitivity Off"
-    return "strips, pedal, aftertouch, CV from the keys, controller recording, Clear Autom, Rec Autom"
+    return "strips, pedal, aftertouch, CV from the keys, controller recording, Clear automation, Rec Autom"
 
 
 def check_mk_mutate() -> str:

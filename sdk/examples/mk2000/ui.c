@@ -306,10 +306,7 @@ static void set_division(int group, int variant) {
 }
 
 /* Steps in a bar at the track's time division; 0 when a bar is not a whole number of steps. */
-static int steps_per_bar(int division) {
-    int ticks = mk_div_ticks[division < MK_DIV_COUNT ? division : MK_DIV_16];
-    return MK_BAR % ticks ? 0 : MK_BAR / ticks;
-}
+static int steps_per_bar(int division) { return steps_in_bar(division); }
 
 static void nudge(int by) {
     mk_track *t = track();

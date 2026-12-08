@@ -198,17 +198,23 @@ static void overview_lane(int t) {
         text(TINY, FLAG_X, y, flag);
     }
 
-    /* length: bars ("2B") when whole, else steps; a change waiting for the pass after ">" */
+    /* length: bars and steps over ("2B", "2B+4"), steps under a bar; ">" before a change waiting
+     * for the pass. Too wide for the room after the flag: the steps alone. */
     int queued = mk_engine_queued_length(t), division = mk_engine_queued_division(t);
     if (!used && !queued) {
         tiny_right(LABEL_R, y, "-");
         return;
     }
     int shown = queued ? queued : length, shown_ticks = mk_div_ticks[division >= 0 ? division : tr->division < MK_DIV_COUNT ? tr->division : MK_DIV_16];
-    char *at = label;
-    if (queued || division >= 0) at = put(at, ">");
-    if ((uint32_t)shown * shown_ticks % MK_BAR == 0) put(put_number(at, (int)((uint32_t)shown * shown_ticks / MK_BAR)), "B");
-    else put_number(at, shown);
+    int per_bar = MK_BAR % shown_ticks ? 0 : MK_BAR / shown_ticks;
+    char *start = queued || division >= 0 ? put(label, ">") : label, *at = start;
+    if (per_bar && shown >= per_bar) {
+        at = put(put_number(at, shown / per_bar), "B");
+        if (shown % per_bar) put_number(put(at, "+"), shown % per_bar);
+    } else {
+        put_number(at, shown);
+    }
+    if (ks_font_width(TINY, label) > LABEL_R - FLAG_X - 5) put_number(start, shown);
     tiny_right(LABEL_R, y, label);
 }
 
@@ -276,34 +282,74 @@ static void tracks_screen(void) {
     track_line(small);
 }
 
-/* "2 bars", "1 bar" or "24 st": bars when the length is a whole number of them. */
-char *length_text(char *at, int length, int division) {
-    int ticks = mk_div_ticks[division < MK_DIV_COUNT ? division : MK_DIV_16];
-    if ((uint32_t)length * ticks % MK_BAR == 0) {
-        int bars = (int)((uint32_t)length * ticks / MK_BAR);
-        return put(put_number(at, bars), bars == 1 ? " bar" : " bars");
-    }
-    return put(put_number(at, length), " st");
+/* Steps in a bar at a time division; 0 when a bar is not a whole number of steps (dotted). */
+int steps_in_bar(int division) {
+    int ticks = mk_div_ticks[division >= 0 && division < MK_DIV_COUNT ? division : MK_DIV_16];
+    return MK_BAR % ticks ? 0 : MK_BAR / ticks;
 }
 
-/* Shift + Tempo: numbered key n is n bars, the encoder a step. A change while playing waits for
- * the end of the track's pass and is shown after an arrow. */
+char *steps_text(char *at, int steps) { return put(put_number(at, steps), steps == 1 ? " step" : " steps"); }
+
+/* "3 bars", "1 bar", "2 bars + 4" (bars and steps over), or "4 steps" when under a bar or when
+ * a bar is no whole number of steps. */
+char *length_text(char *at, int length, int division) {
+    int per_bar = steps_in_bar(division);
+    if (!per_bar || length < per_bar) return steps_text(at, length);
+    int bars = length / per_bar, rest = length % per_bar;
+    at = put(put_number(at, bars), bars == 1 ? " bar" : " bars");
+    return rest ? put_number(put(at, " + "), rest) : at;
+}
+
+/* The length as a ruler along the bottom rows: a pixel a step (128 steps fill the width), a gap
+ * and a tick at each bar line. Solid as far as both lengths reach; between the two (a length
+ * waiting for the loop) only its outline. Past them, a short tick at each bar line. */
+static void ruler(int now, int next, int per_bar) {
+    int solid = now < next ? now : next, reach = now < next ? next : now;
+    for (int x = 0; x < KS_OLED_W; x++) {
+        int edge = per_bar && x > 0 && x % per_bar == 0;
+        if (x < solid) {
+            if (!edge) ks_oled_rect(x, 25, 1, 5, 1);
+        } else if (x < reach) {
+            if (!edge) {
+                ks_oled_rect(x, 25, 1, 1, 1);
+                ks_oled_rect(x, 29, 1, 1, 1);
+            }
+        } else if (edge) {
+            ks_oled_rect(x, 27, 1, 3, 1);
+        }
+        if (edge) ks_oled_rect(x, 31, 1, 1, 1);
+    }
+}
+
+/* Shift + Tempo: numbered key n is n bars, the encoder a step. Bars large, the steps at the top
+ * right, a ruler of the steps along the bottom. A change while playing waits for the end of the
+ * track's loop: both lengths, "next loop", and the ruler's outline to the new length. */
 static void length_screen(void) {
     const mk_track *t = &mk_engine_pattern()->track[app.track];
-    int queued = mk_engine_queued_length(app.track), division = mk_engine_queued_division(app.track);
-    if (division < 0) division = t->division;
-    int length = queued ? queued : t->length;
-    char line[24];
+    int queued = mk_engine_queued_length(app.track), queued_division = mk_engine_queued_division(app.track);
+    int division = queued_division >= 0 ? queued_division : t->division;
+    int length = queued ? queued : t->length, changing = queued && queued != t->length;
+    int per_bar = steps_in_bar(division), waiting = queued || queued_division >= 0;
+    char line[32], *at;
     put(put_number(put(line, "T"), app.track + 1), " Length");
     text(SMALL, 0, TOP, line);
-    right(SMALL, TOP, queued ? "next loop" : "key = bars");
-    char *at = line;
-    if (queued) at = put(length_text(at, t->length, t->division), ">");
-    length_text(at, length, division);
-    text(LARGE, 0, MID, line);
-    int ticks = mk_div_ticks[division < MK_DIV_COUNT ? division : MK_DIV_16];
-    int bars = (int)(((uint32_t)length * ticks + MK_BAR - 1) / MK_BAR);
-    cells(bars >= 16 ? 0xFFFF : (1 << bars) - 1, bars - 1);
+
+    at = changing ? put(put_number(line, t->length), " > ") : line;
+    steps_text(at, length);
+    if (!waiting && per_bar && length < per_bar) put(put_number(line, per_bar), " a bar");     /* the big line has the steps */
+    right(SMALL, TOP, line);
+
+    int old_bar = steps_in_bar(t->division), room = KS_OLED_W - (waiting ? ks_font_width(SMALL, "next loop") + 4 : 0);
+    length_text(line, length, division);
+    char both[32];
+    both[0] = 0;
+    if (changing && per_bar && old_bar && t->length % old_bar == 0 && length % per_bar == 0) {
+        int bars = length / per_bar;                    /* whole bars both: "1 > 2 bars" */
+        put(put_number(put(put_number(both, t->length / old_bar), " > "), bars), bars == 1 ? " bar" : " bars");
+    }
+    text(LARGE, 0, MID, both[0] && ks_font_width(LARGE, both) <= room ? both : line);
+    if (waiting) right(SMALL, 11, "next loop");
+    ruler(t->length, length, per_bar);
 }
 
 static void slots_screen(void) {

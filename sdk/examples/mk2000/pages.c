@@ -87,7 +87,7 @@ static const entry track_entries[TRACK_ENTRIES] = {
     { "Follows transpose", 0, 1, 1, off_on, 0, 0 },
     { "Shift", -48, 48, 1, 0, " st", 0 },
     { "Quantize", 50, 100, 50, 0, " %", 0 },     /* an action: the click that ends the edit does it */
-    { "Clear Autom", 0, MK_CONTROLLERS, 1, automations, 0, 0 },    /* an action too */
+    { "Clear automation", 0, MK_CONTROLLERS, 1, automations, 0, 0 },    /* an action too */
 };
 
 static const entry global_entries[GLOBAL_ENTRIES] = {
@@ -253,7 +253,7 @@ static void enter_note(int key, uint8_t note, uint8_t velocity) {
 }
 
 static uint8_t quantize_strength = 100;
-static uint8_t autom_choice = MK_CONTROLLERS;   /* Clear Autom: one controller, or all */
+static uint8_t autom_choice = MK_CONTROLLERS;   /* Clear automation: one controller, or all */
 
 /* Takes what was recorded from a strip, pressure or the pedal off every step of the track. */
 static void clear_autom(int which) {

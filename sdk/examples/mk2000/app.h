@@ -147,6 +147,8 @@ int text(const ks_font *font, int x, int y, const char *s);        /* returns th
 void right(const ks_font *font, int y, const char *s);
 int boxed(const ks_font *font, int x, int y, const char *s);       /* dark on a filled box */
 void cells(int used, int cursor);               /* sixteen cells along the bottom, one bit each */
-char *length_text(char *at, int length, int division);     /* "2 bars", "1 bar", or "24 st" */
+char *length_text(char *at, int length, int division);     /* "3 bars", "1 bar", "2 bars + 4", "4 steps" */
+char *steps_text(char *at, int steps);                      /* "48 steps", "1 step" */
+int steps_in_bar(int division);                             /* 16 at 1/16; 0 when a bar is no whole number of steps */
 
 #endif
