@@ -12,9 +12,11 @@ This repository holds three things:
   encoder, keys with velocity, touch strips, aftertouch and pedal, MIDI on DIN and USB, pitch
   and mod CV, gate and sync, and storage in the part of the external flash Arturia's firmware
   never uses. A self-test firmware checks it on a unit.
-- **KeyStep MK2000** (`sdk/examples/mk2000`): a four-track sequencer firmware built on it, with
-  the stock firmware's gestures, its arpeggiator, chords, scales, Mutate and Spice, chains and
-  external clock. [User guide](docs/USER-GUIDE.md) and [design](docs/MK2000.md).
+- **KeyStep MK2000** (`sdk/examples/mk2000`): a four-track looper and sequencer firmware built on
+  it: bar-quantized live takes, a four-track home screen, changes that wait for the loop, a program
+  and bank select per track, the stock firmware's gestures, its arpeggiator, chords, scales, Mutate
+  and Spice, chains and external clock. [User guide](docs/USER-GUIDE.md) and
+  [design](docs/MK2000.md).
 - **The reverse-engineering work behind it** (`docs/`, `tools/`, `ghidra/`): the image format,
   the bootloader and its update protocol, the SysEx commands, the hardware map, and an emulator
   that runs the stock firmware and SDK firmware alike.
@@ -144,6 +146,7 @@ verified and started MK2000. The unit was attached over USB/IP rather than plugg
 | `tools/ksflash.py` | The firmware update as MIDI Control Center does it: flash, read back, verify. Used on a unit ([FLASHING.md](docs/FLASHING.md)) |
 | `tools/flashdump.py` | Reassembles the external flash from the `flashdump` firmware's SysEx |
 | `tools/emutest.py` | Checks of the stock firmware and the SDK examples in the emulator |
+| `tools/oledshot.py` | Plays MK2000 scenes in the emulator and saves the display as PNG at its native 128 x 32 (`docs/previews/`); `--compare` stacks two builds, e.g. against `make -C sdk APP=mk2000 FONTS=stock` |
 | `tools/selftest.py` | Receives and decodes the self-test firmware's report ([SELFTEST.md](docs/SELFTEST.md)) |
 | `tools/selftest_emu.py` | Runs the self-test firmware in the emulator, doing what a person would |
 | `tools/screentext.py` | Reads text off the emulated display, for the checks |
